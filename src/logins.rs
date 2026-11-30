@@ -156,27 +156,19 @@ pub fn view(state: &crate::AppState) -> HashMap<u8, HashMap<Platform, bool>> {
 /// login page in front (reusing one that's already open), and checks again soon.
 #[tauri::command]
 pub async fn open_login(app: AppHandle, id: u8, platform: Platform) -> Result<(), String> {
-    let (existing, was_economy) = {
+    let existing = {
         let state = app.state::<Mutex<crate::AppState>>();
         let mut state = state.lock().unwrap();
         if !state.config.slots.iter().any(|s| s.id == id) {
             return Err("No such slot".into());
         }
-        let was_economy = std::mem::replace(&mut state.config.economy, false);
-        // Also stops a loading card that was bringing the games back (see waking.rs).
-        state.waking = None;
-        if state.config.focus != Some(id) {
-            if state.config.focus.is_some() {
-                state.last_focus = state.config.focus;
-            }
-            state.config.focus = Some(id);
-        }
-        let existing = state
+        state.config.economy = false;
+        state.config.focus = Some(id);
+        state
             .panels
             .get(&id)
             .and_then(|p| p.pages.iter().find(|pg| pg.platform == platform && pg.login.is_none()))
-            .map(|pg| pg.label.clone());
-        (existing, was_economy)
+            .map(|pg| pg.label.clone())
     };
     let label = match existing {
         Some(label) => label,
@@ -184,11 +176,9 @@ pub async fn open_login(app: AppHandle, id: u8, platform: Platform) -> Result<()
     };
     app.state::<Mutex<crate::AppState>>().lock().unwrap().login_pages.insert(label.clone());
     crate::set_front(&app, id, Some(label)).map_err(|e| e.to_string())?;
+    // Out of economy mode at once (the login page can't wait); the account's game stays asleep
+    // behind the login page (see sleeping.rs).
     crate::apply_layout(&app).map_err(|e| e.to_string())?;
-    // Out of economy mode at once (the login page can't wait): the games wake up behind it.
-    if was_economy {
-        crate::waking::wake_quietly(&app);
-    }
     let state = app.state::<Mutex<crate::AppState>>();
     crate::save_and_publish(&app, &state.lock().unwrap());
     if let Some(main) = app.get_window("main") {

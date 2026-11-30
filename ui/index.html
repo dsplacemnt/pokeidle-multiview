@@ -26,7 +26,6 @@
       height: 28px; padding: 0 10px; font: inherit; cursor: pointer; }
     button:hover { background: var(--chip-active); }
     button:disabled { opacity: .4; cursor: default; }
-    #grid.on { background: var(--chip-active); }
     /* Economy mode: a soft green while it's on. */
     #eco.on { background: rgba(61, 220, 132, .16); color: #8fe0b0; box-shadow: inset 0 0 0 1px rgba(61, 220, 132, .45); }
     button.icon { width: 30px; padding: 0; font-size: 16px; }
@@ -44,8 +43,18 @@
        anything that sticks out of it (an outline did). */
     .bar > .slots { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto;
       scrollbar-width: none; padding: 3px 2px; }
-    .slots button { flex-shrink: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis;
+    /* The chips are how the player switches accounts, so in a narrow window they shrink (names
+       cut with "…", the number always shows) rather than slide out of sight; the one on screen
+       keeps its size. */
+    .slots button { flex: 0 1 auto; min-width: 46px; max-width: 160px; overflow: hidden; text-overflow: ellipsis;
       white-space: nowrap; color: var(--muted); background: transparent; }
+    .slots button.active { flex-shrink: 0; }
+    /* The narrowest windows: the others down to their number, the one on screen shrinks too. */
+    @media (max-width: 760px) {
+      .bar > .slots { gap: 4px; }
+      .slots button { min-width: 30px; padding: 0 7px; }
+      .slots button.active { flex-shrink: 1; min-width: 54px; }
+    }
     .slots button:hover { color: var(--text); background: var(--chip); }
     .slots button.active { color: var(--text); background: var(--chip-active); box-shadow: inset 0 0 0 1px var(--accent); }
     .slots .key { opacity: .6; margin-right: 5px; font-size: 11px; }
@@ -140,7 +149,6 @@
       <button id="add-streams"></button>
       <button id="add-cancel" class="icon">×</button>
     </span>
-    <button id="grid" data-i18n-title title="Grid: show all slots (click a slot's name to show it fullscreen instead)">GRID</button>
     <button id="eco">ECO</button>
     <div class="slots" id="slots"></div>
     <span class="checks" id="checks"></span>
@@ -188,7 +196,6 @@
 
     function render(state) {
       latest = state;
-      document.getElementById('grid').classList.toggle('on', state.focus == null && !state.economy);
       const eco = document.getElementById('eco');
       eco.classList.toggle('on', !!state.economy);
       const ecoKeys = Shortcuts.keys('economy');
@@ -199,7 +206,7 @@
         const focused = state.focus === slot.id && !state.economy;
         const b = document.createElement('button');
         const keys = Shortcuts.keys(`focus${slot.id}`);
-        b.title = `${focused ? t('Back to the grid') : t('Show {name} fullscreen', { name: slotName(slot) })}${keys ? ` (${keys})` : ''}`;
+        b.title = `${focused ? t('On screen now') : t('Show {name}', { name: slotName(slot) })}${keys ? ` (${keys})` : ''}`;
         const key = document.createElement('span');
         key.className = 'key';
         key.textContent = slot.id;
@@ -319,7 +326,6 @@
     document.getElementById('add-cancel').addEventListener('click', () => showPick(false));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !addPick.hidden) showPick(false); });
     I18N.onChange(() => { if (!addPick.hidden) renderPick(); });
-    document.getElementById('grid').addEventListener('click', () => invoke('focus_slot', { id: null }).catch(showError));
     document.getElementById('eco').addEventListener('click', () => invoke('set_economy', { on: !(latest && latest.economy) }).catch(showError));
     document.getElementById('settings').addEventListener('click', () => invoke('open_settings').catch(showError));
     // Team analysis is new: marked until it's opened once (remembered by this page).

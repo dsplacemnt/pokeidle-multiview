@@ -260,14 +260,6 @@
     </section>
 
     <section>
-      <h2 data-i18n>Layout</h2>
-      <div class="row">
-        <span><span data-i18n>Reset the grid</span><span class="hint" data-i18n>Leaves fullscreen and makes every slot the same size again.</span></span>
-        <button id="reset" data-i18n>Reset</button>
-      </div>
-    </section>
-
-    <section>
       <h2 data-i18n>Streams</h2>
       <label class="row"><input type="checkbox" id="keep_awake">
         <span><span data-i18n>Keep the PC awake while streams run</span><span class="hint" data-i18n>Windows won't go to sleep and cut the streams. The screen can still turn off.</span></span></label>
@@ -542,16 +534,6 @@
       reload.value = String(s.auto_reload_minutes);
       for (const id of boxes) document.getElementById(id).addEventListener('change', save);
       reload.addEventListener('change', save);
-    });
-    document.getElementById('reset').addEventListener('click', async () => {
-      try {
-        await invoke('reset_layout');
-        saved.textContent = t('Grid reset');
-        clearTimeout(save.t);
-        save.t = setTimeout(() => { saved.textContent = ''; }, 1500);
-      } catch (e) {
-        saved.textContent = I18N.text(String(e));
-      }
     });
     // --- Kick/Twitch priority lists and bonus per account --------------------------------
     const { listen } = window.__TAURI__.event;
@@ -1053,11 +1035,10 @@
 
     // --- Shortcuts --------------------------------------------------------------------------
     const KEY_ACTIONS = [
-      ['focus1', 'Slot 1 fullscreen (again: back to the grid)'],
-      ['focus2', 'Slot 2 fullscreen (again: back to the grid)'],
-      ['focus3', 'Slot 3 fullscreen (again: back to the grid)'],
-      ['focus4', 'Slot 4 fullscreen (again: back to the grid)'],
-      ['grid', 'Switch between the grid and the last fullscreen slot'],
+      ['focus1', 'Show slot 1'],
+      ['focus2', 'Show slot 2'],
+      ['focus3', 'Show slot 3'],
+      ['focus4', 'Show slot 4'],
       ['reload_all', 'Reload every game page at once'],
       ['new_slot', 'Open a new slot'],
       ['economy', 'Economy mode on/off (hides the accounts to save CPU)'],

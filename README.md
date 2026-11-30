@@ -26,12 +26,13 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   divider. Everything about one account sits next to its game. The toolbar at the top keeps
   the app-wide buttons and a quick switch between slots; **▴** in its top-left corner hides it
   for more room, and **▾** in the same corner (on the top-left slot) brings it back.
-- **Layouts.** Grid: one slot fills the window, two sit side by side, three put two on top and
-  one wide below, four make a 2×2 grid. Fullscreen: click a slot's name (in its header or the
-  toolbar, or press `Ctrl+1`…`Ctrl+4`, which also works while a game page has focus) to show
-  only that slot, filling the window (the others keep running hidden); click it again or press
-  **GRID** to go back. **Drag the bars between slots** to resize them; the sizes are remembered. **Reset**
-  in ⚙ → Layout leaves fullscreen and makes every slot the same size again.
+- **One account on screen at a time.** The shown slot fills the window; pick another with its
+  name on the toolbar or `Ctrl+1`…`Ctrl+4` (which also works while a game page has focus). The
+  others keep running hidden, and their games **sleep**: a few seconds after a game leaves the
+  screen (behind another slot, behind one of its own streams, or with the window minimized or in
+  the tray) the app turns on the game's ULTRA Battery Saver, so nothing on its page is drawn, and
+  asks WebView2 to keep its memory low. The hunt goes on as usual; the game wakes as soon as it
+  shows again (only one game ever wakes at a time).
 - **Economy mode.** **ECO** on the top bar (or `Ctrl+E`) hides every slot, which keeps running
   in the background, and shows a light screen instead: a little animation, what needs you
   (streams with a ⚠, IdleHub votes that are ready, each with a button) and a card per account:
@@ -43,9 +44,9 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   ticked for automatic use first in the game's own order (game icons; the name is in the
   tooltip). The cards line up: each part sits at the same height as in the card beside it.
   Drawing four games is what costs the most: with 4 accounts and 32 streams
-  the app went from about 50 % CPU in the grid to about 22 % in economy mode. It also turns on
-  the game's own Battery Saver in each account (and turns it back off when you leave; one you
-  turned on yourself stays). Picking a slot or GRID leaves it.
+  the app went from about 50 % CPU with all four games on screen (the old grid) to about 22 % in economy mode. It also turns on
+  the game's own Battery Saver in each account (and turns it back off when it shows again; one
+  you turned on yourself stays). Picking a slot leaves it.
 - **Logins.** The app checks each account's Twitch and Kick login from its own session cookies
   (only whether the login cookie is there; nothing is read out or sent). An account that isn't
   logged in on a platform earns nothing there, so no lives are opened for it; instead a **Log in**
@@ -56,17 +57,17 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
 - **Pages that swell get reloaded.** Each game and stream page reports its JavaScript memory;
   the reading 10 minutes after it opens is its normal size, and when it later reaches twice that
   (and at least 150 MB more), the page reloads — never the stream on screen, never the game of a
-  slot you have fullscreen, at most one per account every 2 minutes.
+  slot on screen, at most one per account every 2 minutes.
 - **Resource meter.** The top bar shows the CPU and memory of the whole app (its own process
   and every WebView2 process it started), like Task Manager adds them up.
 - **Keyboard shortcuts.** ⚙ → Shortcuts lists them and lets you change each one (click it,
-  press the new keys; Delete turns it off). Defaults: `Ctrl+1`…`Ctrl+4` show a slot fullscreen,
-  `Ctrl+G` switches between the grid and the last fullscreen slot, `Ctrl+Shift+R` reloads every
+  press the new keys; Delete turns it off). Defaults: `Ctrl+1`…`Ctrl+4` show a slot, `Ctrl+E` turns
+  economy mode on or off, `Ctrl+Shift+R` reloads every
   game page and `Ctrl+T` opens a new slot. They work in every page of the app, games and
   streams included. Keys taken by another action move to the new one (the other turns off).
 - **What's new.** After an update, a small window lists what changed since the version you had
   (ui/changelog.js); ⚙ → About opens it again with every version.
-- **Single focus stats panel.** A fullscreen slot gets a panel on its right with that account
+- **Single focus stats panel.** The slot on screen gets a panel on its right with that account
   at a glance, starting with a **hunt analysis** that adds what the game doesn't show: for each
   ball, potion and revive, how many are left, how many go per hour and **how long they last**
   (warned in orange/red when low); kills, XP and gold per hour, what the supplies cost per hour
@@ -205,7 +206,7 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   is installed in a Chromium browser on the PC (Chrome, Edge, Brave, Vivaldi, Opera, Comet,
   including Beta/Nightly/Dev channels), the newest copy is loaded into every slot at startup.
 - **Desktop layout of the game.** pokeidle.io switches to its phone layout when the page is
-  720 px wide or less, which a 2×2 grid often is. Slots default the game's own setting to the
+  720 px wide or less (a small window, or one with the stats panel open). Slots default the game's own setting to the
   desktop layout, and the game then scales itself down to fit. If you picked a layout in the
   game, your choice is kept.
 - **Per-slot controls.** Reload and close. Closing asks for a second click and keeps the slot's
@@ -259,7 +260,7 @@ On Linux the pages run in WebKitGTK instead of Chromium, so a few things differ:
   keep playing); if streams stop while minimized, keep the window open behind others.
 - Keeping the PC awake uses `systemd-inhibit`; the resource meter reads `/proc`.
 
-Tested on Ubuntu 24.04: games, the grid, headers, the Log in buttons, Twitch and Kick pages, and
+Tested on Ubuntu 24.04: games, the slot switch, headers, the Log in buttons, Twitch and Kick pages, and
 a Twitch stream that kept playing in the background. Not tested yet: Wayland desktops, long
 sessions, earning channel points while logged in.
 
@@ -335,7 +336,8 @@ To reset a slot's login, close the app and delete its `slot-N` folder.
 
 ```
 src/main.rs      window, slot and stream webviews, navigation guard, toolbar commands
-src/layout.rs    grid math (pure, unit-tested)
+src/layout.rs    which slot is on screen (pure, unit-tested)
+src/sleeping.rs  puts the games nobody sees to sleep (ULTRA Battery Saver + low memory)
 src/config.rs    saved settings: load, normalize, atomic save
 src/tray.rs      tray icon, close/minimize to tray, quit
 src/native.rs    WebView2 events: permissions, shortcuts inside pages, crash recovery
@@ -350,7 +352,7 @@ src/game.rs      game connection warnings and the Pokémon sprites for the stats
 src/discord.rs   Discord alerts (webhook, what to send, daily report)
 src/prey.rs      the game's daily Prey: what's left to do today, for the reminders
 src/heavy.rs     reloads pages that swell over a long session
-ui/              toolbar, splitter strips and settings window (the only pages that can call Rust)
+ui/              toolbar, slot headers and settings window (the only pages that can call Rust)
 scripts/         scripts injected into the game pages
 tests/fixtures/  a tiny extension used to test extension loading
 icons/           app icon; icon.svg is the source (regenerate with `npx @tauri-apps/cli@2 icon icons/icon.png`)
@@ -371,7 +373,7 @@ Some details that are easy to miss:
 
 ## Privacy and security
 
-- Only the app's own local pages (toolbar, splitters, settings) can call the Rust side. Game,
+- Only the app's own local pages (toolbar, slot headers, settings) can call the Rust side. Game,
   Twitch and Kick pages get no access to it.
 - WebAuthn (passkeys) is turned off inside the app's pages, so Twitch, Kick and Google sign-in
   use password and code instead of the Windows passkey prompt. This only affects pages inside

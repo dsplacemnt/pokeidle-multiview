@@ -3,6 +3,36 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.29.0',
+    date: '2026-11-30',
+    notes: {
+      pt: [
+        'Uma conta na tela por vez: o modo grade saiu. Troque de conta pelos nomes na barra de cima ou com Ctrl+1 a Ctrl+4. O botão GRID, as barras de redimensionar, ⚙ → Layout e o atalho Ctrl+G foram removidos.',
+        'Contas fora da tela dormem: alguns segundos depois que um jogo sai da tela (outra conta na frente, uma live na frente dele, o app minimizado ou na bandeja), ele entra no Modo ULTRA Economia do próprio jogo e passa a usar menos memória. Volta sozinho assim que aparece. A caça, os bônus e os números do painel continuam atualizando.',
+        'Num PC com 3 contas e o app minimizado, a CPU caiu de cerca de 25% para 16%, a memória de cerca de 14 GB para 9–10 GB e a memória de vídeo cerca de 300 MB.',
+        'Sair do modo economia agora é na hora: aparece a conta que estava na tela, sem a tela de carregamento.',
+        'Minimizado, o app não volta mais para a tela sozinho quando você minimiza outra janela ou usa "minimizar tudo". O botão dele na barra de tarefas continua trazendo o app de volta (enquanto minimizado, ele mostra só o ícone, sem a prévia).',
+        'Em janelas estreitas, os nomes das contas na barra de cima encolhem em vez de sumir.',
+      ],
+      en: [
+        'One account on screen at a time: grid mode is gone. Switch accounts with their names on the top bar or Ctrl+1 to Ctrl+4. The GRID button, the resize bars, ⚙ → Layout and the Ctrl+G shortcut were removed.',
+        'Accounts out of sight sleep: a few seconds after a game leaves the screen (another account in front, a stream in front of it, the app minimized or in the tray), it goes into the game\'s own ULTRA Battery Saver and uses less memory. It wakes by itself as soon as it shows. Hunting, bonuses and the panel\'s numbers keep updating.',
+        'On a PC with 3 accounts and the app minimized, CPU went from about 25% to 16%, memory from about 14 GB to 9–10 GB, and video memory down by about 300 MB.',
+        'Leaving economy mode is now instant: the account that was on screen shows, with no loading screen.',
+        'Minimized, the app no longer pops back on screen when you minimize another window or use "minimize all". Its taskbar button still brings it back (while minimized it shows only the icon, no preview).',
+        'In narrow windows, the account names on the top bar shrink instead of disappearing.',
+      ],
+      es: [
+        'Una cuenta en pantalla a la vez: el modo cuadrícula se fue. Cambia de cuenta con los nombres en la barra superior o con Ctrl+1 a Ctrl+4. Se quitaron el botón GRID, las barras para redimensionar, ⚙ → Diseño y el atajo Ctrl+G.',
+        'Las cuentas fuera de la pantalla duermen: unos segundos después de que un juego sale de la pantalla (otra cuenta delante, un stream delante de él, la app minimizada o en la bandeja), entra en el Modo ULTRA Ahorro del propio juego y usa menos memoria. Vuelve solo apenas aparece. La caza, los bonos y los números del panel siguen actualizándose.',
+        'En una PC con 3 cuentas y la app minimizada, la CPU bajó de cerca de 25% a 16%, la memoria de cerca de 14 GB a 9–10 GB y la memoria de video unos 300 MB.',
+        'Salir del modo ahorro ahora es al instante: aparece la cuenta que estaba en pantalla, sin la pantalla de carga.',
+        'Minimizada, la app ya no vuelve sola a la pantalla cuando minimizas otra ventana o usas "minimizar todo". Su botón en la barra de tareas la sigue trayendo de vuelta (minimizada muestra solo el ícono, sin la vista previa).',
+        'En ventanas angostas, los nombres de las cuentas en la barra superior se achican en vez de desaparecer.',
+      ],
+    },
+  },
+  {
     version: '0.28.0',
     date: '2026-11-26',
     notes: {

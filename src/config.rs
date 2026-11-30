@@ -266,26 +266,6 @@ pub fn clean_name(raw: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// Where the splitters sit, as fractions of the game area.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
-pub struct GridSplit {
-    /// Left column width.
-    pub v: f64,
-    /// Top row height.
-    pub h: f64,
-}
-
-pub const MIN_SPLIT: f64 = 0.15;
-pub const MAX_SPLIT: f64 = 0.85;
-
-pub fn clamp_split(raw: f64, fallback: f64) -> f64 {
-    if raw.is_finite() {
-        raw.clamp(MIN_SPLIT, MAX_SPLIT)
-    } else {
-        fallback
-    }
-}
-
 /// Allowed auto-reload intervals in minutes; 0 = off.
 pub const AUTO_RELOAD_OPTIONS: [u32; 8] = [0, 15, 30, 60, 180, 360, 720, 1440];
 
@@ -293,11 +273,10 @@ pub const AUTO_RELOAD_OPTIONS: [u32; 8] = [0, 15, 30, 60, 180, 360, 720, 1440];
 pub struct Config {
     #[serde(default)]
     pub slots: Vec<SlotConfig>,
-    /// The slot shown fullscreen (the others hidden); None = grid.
+    /// The slot on screen (one at a time; the others are hidden and keep running). Always one
+    /// of `slots` while there are any (see `fix_focus`); None only with no slots.
     #[serde(default)]
     pub focus: Option<u8>,
-    #[serde(default = "default_grid_split")]
-    pub grid_split: GridSplit,
     /// Keep Windows from sleeping while background streams run.
     #[serde(default = "enabled")]
     pub keep_awake: bool,
@@ -441,17 +420,11 @@ fn enabled() -> bool {
     true
 }
 
-/// Splitters in the middle: every slot the same size.
-pub fn default_grid_split() -> GridSplit {
-    GridSplit { v: 0.5, h: 0.5 }
-}
-
 impl Default for Config {
     fn default() -> Config {
         Config {
             slots: Vec::new(),
             focus: None,
-            grid_split: default_grid_split(),
             keep_awake: true,
             auto_reload_minutes: 0,
             close_to_tray: true,
@@ -505,10 +478,6 @@ impl Config {
         self.slots.retain(|s| (1..=MAX_SLOTS).contains(&s.id));
         self.slots.sort_by_key(|s| s.id);
         self.slots.dedup_by_key(|s| s.id);
-        self.grid_split = GridSplit {
-            v: clamp_split(self.grid_split.v, 0.5),
-            h: clamp_split(self.grid_split.h, 0.5),
-        };
         self.shortcuts = crate::shortcuts::normalized(&self.shortcuts);
         if !AUTO_RELOAD_OPTIONS.contains(&self.auto_reload_minutes) {
             self.auto_reload_minutes = 0;
@@ -550,10 +519,16 @@ impl Config {
         let slots: Vec<String> = self.slots.iter().map(|s| format!("{}:", s.id)).collect();
         self.balances.retain(|key, _| slots.iter().any(|s| key.starts_with(s.as_str())));
         self.follows.retain(|key, _| slots.iter().any(|s| key.starts_with(s.as_str())));
-        if !self.focus.is_some_and(|f| self.slots.iter().any(|s| s.id == f)) {
-            self.focus = None;
-        }
+        self.fix_focus();
         self
+    }
+
+    /// Keeps the slot on screen one of the open slots: the first one when it isn't (a file from
+    /// the grid days, or the shown slot was closed).
+    pub fn fix_focus(&mut self) {
+        if !self.focus.is_some_and(|f| self.slots.iter().any(|s| s.id == f)) {
+            self.focus = self.slots.first().map(|s| s.id);
+        }
     }
 
     pub fn next_free_id(&self) -> Option<u8> {
@@ -619,7 +594,9 @@ mod tests {
             cfg.slots,
             vec![s(1, 1.0), s(3, 2.0)]
         );
-        assert_eq!(cfg.focus, None);
+        // The shown slot was closed: the first open one shows.
+        assert_eq!(cfg.focus, Some(1));
+        assert_eq!(Config::default().normalized().focus, None);
     }
 
     #[test]
@@ -663,13 +640,14 @@ mod comfort_tests {
     }
 
     #[test]
-    fn normalizes_splits_and_reload() {
+    fn old_grid_files_load_and_reload_is_normalized() {
+        // A file from the grid days: the splitters are ignored, no focus = the first slot.
         let cfg: Config = serde_json::from_str(
-            r#"{"grid_split":{"v":0.01,"h":2},"focus_split":-1,"auto_reload_minutes":7}"#,
+            r#"{"slots":[{"id":2,"zoom":1.0},{"id":3,"zoom":1.0}],"grid_split":{"v":0.01,"h":2},"focus_split":-1,"auto_reload_minutes":7}"#,
         )
         .unwrap();
         let cfg = cfg.normalized();
-        assert_eq!(cfg.grid_split, GridSplit { v: MIN_SPLIT, h: MAX_SPLIT });
+        assert_eq!(cfg.focus, Some(2));
         assert_eq!(cfg.auto_reload_minutes, 0);
     }
 

@@ -54,7 +54,7 @@ mod support;
 mod team;
 mod whatsnew;
 mod tray;
-mod waking;
+mod sleeping;
 mod updater;
 
 use std::collections::HashMap;
@@ -128,8 +128,6 @@ struct AppState {
     /// A redeem just went through for this account and platform: in goals mode it waits for
     /// the game to report the new time before buying again (see `bonus_now`).
     redeemed: HashMap<(u8, Platform), std::time::Instant>,
-    /// The slot that was fullscreen last, so the grid shortcut can go back to it.
-    last_focus: Option<u8>,
     /// Whether each account is logged in on each platform (from its cookies; see logins.rs).
     logins: HashMap<(u8, Platform), bool>,
     /// Pages opened by a "Log in" button (see logins.rs): they close once the account is in.
@@ -144,8 +142,6 @@ struct AppState {
     prey: HashMap<u8, (prey::Report, serde_json::Value)>,
     /// Platforms whose live checks all failed last time: why, as a kind (see `CheckDown`).
     checks_down: HashMap<Platform, CheckDown>,
-    /// Leaving economy mode: the games coming back one at a time (see waking.rs).
-    waking: Option<waking::Waking>,
 }
 
 /// Why none of a platform's channels could be checked, so the pages can tell the player what to
@@ -256,8 +252,6 @@ struct StateView {
     /// Streams-only slots: the account's last seen channel points per channel, for the cards on
     /// the slot's own page ([platform, channel, points], most first).
     points: HashMap<u8, Vec<(Platform, String, u64)>>,
-    /// Leaving economy mode: which games are back, coming back and waiting (rest screen).
-    waking: Option<waking::View>,
 }
 
 fn slot_bonuses(state: &AppState) -> HashMap<u8, SlotBonuses> {
@@ -452,7 +446,6 @@ fn state_view(state: &AppState) -> StateView {
             .filter(|s| s.streams_only)
             .map(|s| (s.id, slot_points(&state.config, s.id)))
             .collect(),
-        waking: waking::view(state),
     }
 }
 
@@ -722,7 +715,7 @@ fn current_layout(app: &AppHandle) -> tauri::Result<layout::Layout> {
     }
     // Economy mode: no tiles at all, so every slot is hidden (and keeps running).
     let ids: Vec<u8> = if config.economy { Vec::new() } else { config.slots.iter().map(|s| s.id).collect() };
-    Ok(layout::compute(area, &ids, config.focus, config.grid_split))
+    Ok(layout::compute(area, &ids, config.focus))
 }
 
 /// Where each open slot goes for the current window size and layout (None = hidden behind
@@ -742,9 +735,6 @@ fn tiles_for(ids: &[u8], tiles: Vec<(u8, Rect)>) -> Vec<(u8, Option<Rect>)> {
         .map(|id| (*id, tiles.iter().find(|(t, _)| t == id).map(|(_, r)| *r)))
         .collect()
 }
-
-const SPLIT_V: &str = "split-v";
-const SPLIT_H: &str = "split-h";
 
 /// Same size as the tile, but entirely left of the window's client area.
 fn parked(r: Rect) -> Rect {
@@ -787,24 +777,16 @@ fn layout_plan(app: &AppHandle) -> tauri::Result<Vec<(String, Placement)>> {
     ));
     let economy = app.state::<Mutex<AppState>>().lock().unwrap().config.economy;
     plan.push((REST_PAGE.to_string(), if economy { Placement::Show(area) } else { Placement::Hide(None) }));
-    let (panels, ids, light_kick, warm) = {
+    let (panels, ids, light_kick) = {
         let state = app.state::<Mutex<AppState>>();
         let state = state.lock().unwrap();
         (
             state.panels.clone(),
             state.config.slots.iter().map(|s| s.id).collect::<Vec<u8>>(),
             state.config.light_kick_background,
-            waking::warm(&state),
         )
     };
     let layout = current_layout(app)?;
-    for (label, vertical) in [(SPLIT_V, true), (SPLIT_H, false)] {
-        let placement = match layout.splitters.iter().find(|(kind, _)| kind.is_vertical() == vertical) {
-            Some((_, r)) => Placement::Show(*r),
-            None => Placement::Hide(None),
-        };
-        plan.push((label.to_string(), placement));
-    }
     for (id, full_tile) in tiles_for(&ids, layout.tiles) {
         let slot_panels = panels.get(&id);
         // The header sits on top of the tile; the slot's pages get the rest.
@@ -840,12 +822,9 @@ fn layout_plan(app: &AppHandle) -> tauri::Result<Vec<(String, Placement)>> {
                     tile_or_full
                 };
                 Placement::Park(parked(size))
-            } else if tile.is_none() && warm.contains(&id) {
-                // Leaving economy mode: a game that came back draws its screen off-screen,
-                // one at a time behind the loading card, instead of all at once when shown.
-                Placement::Park(parked(tile_or_full))
             } else {
-                // The game behind a shown panel, or a slot behind a focused one.
+                // The game behind a shown panel, or a slot that isn't on screen (it falls
+                // asleep after a moment; see sleeping.rs).
                 Placement::Hide(tile)
             };
             plan.push((label, placement));
@@ -867,7 +846,7 @@ fn set_rect(webview: &tauri::Webview, r: Rect) -> tauri::Result<()> {
     webview.set_size(LogicalSize::new(r.w, r.h))
 }
 
-/// Places every webview for the current layout (window resizes, splitters, fullscreen, the
+/// Places every webview for the current layout (window resizes, the slot on screen, the
 /// toolbar, slots and streams coming and going).
 fn apply_layout(app: &AppHandle) -> tauri::Result<()> {
     if app.get_window("main").is_none() {
@@ -898,6 +877,8 @@ fn apply_layout(app: &AppHandle) -> tauri::Result<()> {
             }
         }
     }
+    // The game that shows wakes at once; the ones out of sight fall asleep (sleeping.rs).
+    sleeping::update(app);
     Ok(())
 }
 
@@ -1073,11 +1054,10 @@ fn create_slot_webview(app: &AppHandle, slot: &SlotConfig) -> tauri::Result<()> 
         .on_page_load(move |_, payload| {
             if payload.event() == PageLoadEvent::Finished {
                 splash::game_loaded(&load_app, id);
-                // A game (re)loaded: its Battery Saver as the economy mode wants it (the script
-                // waits until the game is ready).
+                // A game (re)loaded: asleep or awake as before (the script waits until the
+                // game is ready).
                 if payload.url().host_str() == Some("pokeidle.io") {
-                    let on = load_app.state::<Mutex<AppState>>().lock().unwrap().config.economy;
-                    sync_game_economy(&load_app, id, on);
+                    sleeping::page_loaded(&load_app, id);
                 }
             }
         })
@@ -1099,7 +1079,7 @@ fn create_slot_webview(app: &AppHandle, slot: &SlotConfig) -> tauri::Result<()> 
             } else if let Some(json) = title.strip_prefix("[multiview-mons] ") {
                 game::mons_reported(&title_app, id, json);
             } else if let Some(json) = title.strip_prefix("[multiview-eco] ") {
-                waking::reported(&title_app, id, json);
+                sleeping::reported(id, json);
             }
         })
         .on_navigation(move |url| {
@@ -1349,7 +1329,6 @@ fn switch_page(panel: &tauri::Webview, shown: bool) {
         return;
     }
     let target = channel.url_for(shown);
-    page_activity();
     if let Err(e) = panel.navigate(target.parse().unwrap()) {
         eprintln!("[panel] could not switch to {target}: {e}");
     }
@@ -1407,7 +1386,6 @@ fn route_channel(app: &AppHandle, id: u8, channel: &channels::Channel) -> Result
     if let Some(page) = reuse {
         let shown = front.as_deref() == Some(page.label.as_str());
         if let Some(webview) = app.get_webview(&page.label) {
-            page_activity();
             webview.navigate(channel.url_for(shown).parse().unwrap()).map_err(|e| e.to_string())?;
         }
         set_page_login(app, &page.label, Some(channel.login.clone()));
@@ -1572,7 +1550,6 @@ fn create_page(
     // A page the app opens by itself (a background stream) doesn't take the focus: that would
     // bring a minimized or tray window back on screen.
     let builder = builder.focused(!background);
-    page_activity();
     let page = match window.add_child(builder, LogicalPosition::new(r.x, r.y), LogicalSize::new(r.w, r.h)) {
         Ok(page) => page,
         Err(e) => {
@@ -1783,6 +1760,9 @@ async fn add_slot(app: AppHandle, mode: Option<SlotMode>) -> Result<u8, String> 
         forget_slot(&mut state, id);
         state.config.slots.push(slot.clone());
         state.config.slots.sort_by_key(|s| s.id);
+        // The new account shows (it's the one the player wants to set up).
+        state.config.focus = Some(id);
+        state.config.economy = false;
         slot
     };
     // Couldn't open: the slot is taken back out rather than left in the list without a page.
@@ -1797,6 +1777,7 @@ async fn add_slot(app: AppHandle, mode: Option<SlotMode>) -> Result<u8, String> 
         let state = app.state::<Mutex<AppState>>();
         let mut state = state.lock().unwrap();
         state.config.slots.retain(|s| s.id != slot.id);
+        state.config.fix_focus();
         save_and_publish(&app, &state);
         return Err(format!("Couldn't open the new slot: {e}"));
     }
@@ -1896,9 +1877,8 @@ async fn close_slot(app: AppHandle, id: u8) -> Result<(), String> {
         let state = app.state::<Mutex<AppState>>();
         let mut state = state.lock().unwrap();
         state.config.slots.retain(|s| s.id != id);
-        if state.config.focus == Some(id) {
-            state.config.focus = None;
-        }
+        // The shown slot closed: the first one left shows.
+        state.config.fix_focus();
         forget_slot(&mut state, id);
         state.panels.remove(&id).map(|p| p.pages).unwrap_or_default()
     };
@@ -2004,24 +1984,24 @@ fn reload_slot(app: AppHandle, id: u8) -> Result<(), String> {
     webview.reload().map_err(|e| e.to_string())
 }
 
-/// Shows `id` alone, filling the whole game area (the other slots hide and keep running);
-/// the same slot again (or None) goes back to the grid as it was. Used by the slot chips,
-/// Grid button and Ctrl+1…Ctrl+4.
-fn toggle_focus(app: &AppHandle, id: Option<u8>) {
+/// Puts slot `id` on screen, filling the whole game area (the other slots hide, keep running
+/// and fall asleep; see sleeping.rs). In economy mode it also leaves it. Used by the slot chips,
+/// the economy screen and Ctrl+1…Ctrl+4.
+fn show_slot(app: &AppHandle, id: u8) {
     {
         let state = app.state::<Mutex<AppState>>();
         let mut state = state.lock().unwrap();
-        let exists = id.is_some_and(|id| state.config.slots.iter().any(|s| s.id == id));
-        if state.config.focus.is_some() {
-            state.last_focus = state.config.focus;
-        }
-        // Economy mode: the slot (or the grid) shows once the games are back (see waking.rs).
-        if state.config.economy {
-            drop(state);
-            waking::leave(app, Some(if exists { id } else { None }));
+        if !state.config.slots.iter().any(|s| s.id == id) {
             return;
         }
-        state.config.focus = if !exists || state.config.focus == id { None } else { id };
+        if state.config.focus == Some(id) && !state.config.economy {
+            return;
+        }
+        if state.config.economy {
+            state.config.economy = false;
+            println!("[economy] off: slot {id} shows");
+        }
+        state.config.focus = Some(id);
     }
     if let Err(e) = apply_layout(app) {
         eprintln!("[layout] {e}");
@@ -2038,8 +2018,8 @@ async fn close_window(window: tauri::Window) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn focus_slot(app: AppHandle, id: Option<u8>) {
-    toggle_focus(&app, id);
+fn focus_slot(app: AppHandle, id: u8) {
+    show_slot(&app, id);
 }
 
 /// A game or stream page reported a key combination (outside Windows, from `KEYS_SCRIPT`):
@@ -2056,35 +2036,13 @@ fn shortcut_from_page(app: &AppHandle, keys: &str) {
     }
 }
 
-/// Economy mode on or off (toolbar ECO button, the rest screen's button and the shortcut).
+/// Economy mode on or off (toolbar ECO button, the rest screen's button and the shortcut). On:
+/// every game falls asleep at once; off: the slot that was on screen shows and wakes (only that
+/// one: the others stay asleep until they show; see sleeping.rs).
 fn set_economy_mode(app: &AppHandle, on: bool) {
-    // Leaving: the games come back one at a time behind a loading card (see waking.rs).
-    if !on {
-        waking::leave(app, None);
-        return;
-    }
     {
         let state = app.state::<Mutex<AppState>>();
         let mut state = state.lock().unwrap();
-        // Back on while the games were coming back: the ones already back go to sleep again.
-        if waking::cancel(&mut state) {
-            println!("[economy] on again before every game was back");
-            drop(state);
-            // The games that came back stop drawing off-screen.
-            if let Err(e) = apply_layout(app) {
-                eprintln!("[layout] {e}");
-            }
-            let ids: Vec<u8> = {
-                let state = app.state::<Mutex<AppState>>();
-                let state = state.lock().unwrap();
-                save_and_publish(app, &state);
-                state.config.slots.iter().filter(|s| !s.streams_only).map(|s| s.id).collect()
-            };
-            for id in ids {
-                sync_game_economy(app, id, true);
-            }
-            return;
-        }
         if state.config.economy == on {
             return;
         }
@@ -2094,21 +2052,14 @@ fn set_economy_mode(app: &AppHandle, on: bool) {
     if let Err(e) = apply_layout(app) {
         eprintln!("[layout] {e}");
     }
-    let ids: Vec<u8> = {
-        let state = app.state::<Mutex<AppState>>();
-        let state = state.lock().unwrap();
-        save_and_publish(app, &state);
-        state.config.slots.iter().filter(|s| !s.streams_only).map(|s| s.id).collect()
-    };
-    for id in ids {
-        sync_game_economy(app, id, on);
-    }
+    let state = app.state::<Mutex<AppState>>();
+    save_and_publish(app, &state.lock().unwrap());
 }
 
-/// The game's own Battery Saver (scene off) and ULTRA Battery Saver (nothing drawn at all)
-/// follow the app's economy mode in every hidden account (see game-watch.js: it only undoes
-/// what the app turned on). The page answers "[multiview-eco] {…}" when it's done; one without
-/// the script (still loading, or not the game) answers at once, so waking.rs doesn't wait on it.
+/// The game's own Battery Saver (scene off) and ULTRA Battery Saver (nothing drawn at all), on
+/// for a game nobody sees (see sleeping.rs and game-watch.js: it only undoes what the app turned
+/// on). The page answers "[multiview-eco] {…}" when it's done; one without the script (still
+/// loading, or not the game) answers at once.
 pub(crate) fn sync_game_economy(app: &AppHandle, id: u8, on: bool) {
     if let Some(game) = app.get_webview(&slot_label(id)) {
         let js = format!(
@@ -2123,37 +2074,13 @@ pub(crate) fn sync_game_economy(app: &AppHandle, id: u8, on: bool) {
 }
 
 fn toggle_economy(app: &AppHandle) {
-    // While the games are coming back, economy mode still counts as on: the shortcut takes it
-    // back to economy.
-    let (on, waking) = {
-        let state = app.state::<Mutex<AppState>>();
-        let state = state.lock().unwrap();
-        (state.config.economy, state.waking.is_some())
-    };
-    set_economy_mode(app, waking || !on);
+    let on = app.state::<Mutex<AppState>>().lock().unwrap().config.economy;
+    set_economy_mode(app, !on);
 }
 
 #[tauri::command]
 fn set_economy(app: AppHandle, on: bool) {
     set_economy_mode(&app, on);
-}
-
-/// The grid shortcut: from a fullscreen slot back to the grid, and from the grid to the slot
-/// that was fullscreen last (or the first one).
-fn toggle_grid(app: &AppHandle) {
-    let target = {
-        let state = app.state::<Mutex<AppState>>();
-        let state = state.lock().unwrap();
-        if state.config.focus.is_some() {
-            None
-        } else {
-            state
-                .last_focus
-                .filter(|id| state.config.slots.iter().any(|s| s.id == *id))
-                .or_else(|| state.config.slots.first().map(|s| s.id))
-        }
-    };
-    toggle_focus(app, target);
 }
 
 /// Reloads every slot's game page at once (the reload shortcut; the timed option in ⚙ does
@@ -2163,7 +2090,6 @@ fn reload_all_games(app: &AppHandle) {
     println!("[reload] reloading {} game page(s) (shortcut)", ids.len());
     for id in ids {
         if let Some(webview) = app.get_webview(&slot_label(id)) {
-            page_activity();
             let _ = webview.reload();
         }
     }
@@ -2191,56 +2117,10 @@ fn rename_slot(app: AppHandle, id: u8, name: String) -> Result<(), String> {
     Ok(())
 }
 
-/// A splitter is being dragged; (x, y) is the pointer in screen coordinates (CSS pixels).
-/// Moves the boundary live; `drag_split_end` saves it.
-#[tauri::command]
-fn drag_split(app: AppHandle, vertical: bool, x: f64, y: f64) -> Result<(), String> {
-    let window = app.get_window("main").ok_or("No window")?;
-    let scale = window.scale_factor().map_err(|e| e.to_string())?;
-    let origin = window.inner_position().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
-    let area = game_area(&app).map_err(|e| e.to_string())?;
-    let (px, py) = (x - origin.x, y - origin.y);
-    {
-        let state = app.state::<Mutex<AppState>>();
-        let mut state = state.lock().unwrap();
-        let config = &mut state.config;
-        let kind = if vertical { layout::SplitKind::GridV } else { layout::SplitKind::GridH };
-        let fraction = config::clamp_split(layout::fraction_at(area, kind, px, py), 0.5);
-        match kind {
-            layout::SplitKind::GridV => config.grid_split.v = fraction,
-            layout::SplitKind::GridH => config.grid_split.h = fraction,
-        }
-    }
-    apply_layout(&app).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn drag_split_end(app: AppHandle) {
-    let state = app.state::<Mutex<AppState>>();
-    save_and_publish(&app, &state.lock().unwrap());
-}
-
 /// Hides the top toolbar (the slots take its room) or brings it back. Saved.
 #[tauri::command]
 fn set_toolbar_hidden(app: AppHandle, hidden: bool) {
     app.state::<Mutex<AppState>>().lock().unwrap().config.toolbar_hidden = hidden;
-    if let Err(e) = apply_layout(&app) {
-        eprintln!("[layout] {e}");
-    }
-    let state = app.state::<Mutex<AppState>>();
-    save_and_publish(&app, &state.lock().unwrap());
-}
-
-/// Back to the starting layout: leaves fullscreen and puts the splitters in the middle, so
-/// every slot gets the same size.
-#[tauri::command]
-fn reset_layout(app: AppHandle) {
-    {
-        let state = app.state::<Mutex<AppState>>();
-        let mut state = state.lock().unwrap();
-        state.config.focus = None;
-        state.config.grid_split = config::default_grid_split();
-    }
     if let Err(e) = apply_layout(&app) {
         eprintln!("[layout] {e}");
     }
@@ -3215,7 +3095,6 @@ fn health_reported(app: &AppHandle, label: &str, json: &str) {
     if reload {
         println!("[health] {label}: {} ({}); reloading", report.state, report.detail);
         if let Some(page) = app.get_webview(label) {
-            page_activity();
             let _ = page.reload();
         }
     }
@@ -3466,7 +3345,6 @@ fn start_twitch_visits(app: &AppHandle) {
         let Some(page) = app.get_webview(&label) else { continue };
         let channel = channels::Channel { platform: Platform::Twitch, login: login.clone() };
         println!("[auto] visiting Twitch {login} ({label})");
-        page_activity();
         if let Err(e) = page.navigate(channel.page_url().parse().unwrap()) {
             eprintln!("[auto] {label}: could not open the full page: {e}");
             app.state::<Mutex<AppState>>().lock().unwrap().visiting.remove(&label);
@@ -3779,20 +3657,6 @@ struct SlotBonuses {
     twitch: Option<BonusEnds>,
 }
 
-/// When the app last opened, reloaded or navigated a page by itself. WebView2 can hand the
-/// window focus when that happens; while the window is away (minimized or in the tray), focus
-/// that close to it isn't the player asking for the window, so it doesn't bring it back.
-static PAGE_ACTIVITY: Mutex<Option<std::time::Instant>> = Mutex::new(None);
-const PAGE_ACTIVITY_QUIET: std::time::Duration = std::time::Duration::from_secs(3);
-
-fn page_activity() {
-    *PAGE_ACTIVITY.lock().unwrap() = Some(std::time::Instant::now());
-}
-
-fn after_page_activity() -> bool {
-    PAGE_ACTIVITY.lock().unwrap().is_some_and(|t| t.elapsed() < PAGE_ACTIVITY_QUIET)
-}
-
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -3995,7 +3859,6 @@ fn start_auto_reload(app: AppHandle) {
             println!("[reload] auto-reloading {} game page(s) (every {minutes} min)", ids.len());
             for id in ids {
                 if let Some(webview) = app.get_webview(&slot_label(id)) {
-                    page_activity();
                     let _ = webview.reload();
                 }
             }
@@ -4076,7 +3939,6 @@ fn main() {
                 log: HashMap::new(),
                 game_stats: HashMap::new(),
                 redeemed: HashMap::new(),
-                last_focus: None,
                 logins: HashMap::new(),
                 login_pages: std::collections::HashSet::new(),
                 game_conn: HashMap::new(),
@@ -4084,8 +3946,9 @@ fn main() {
                 discord_sent: discord::Sent::default(),
                 prey: HashMap::new(),
                 checks_down: HashMap::new(),
-                waking: None,
             }));
+            // Games out of sight fall asleep (and wake when they show).
+            sleeping::start(&handle);
 
             // Hidden until the games have loaded (splash.rs shows it); the splash window is
             // on screen meanwhile.
@@ -4110,16 +3973,6 @@ fn main() {
                 if let Err(e) = create_slot_header(&handle, slot.id) {
                     eprintln!("[slot] slot {}: could not open its header: {e}", slot.id);
                 }
-            }
-            // The two splitter strips (local page, same environment as the toolbar); placed
-            // over the gaps between slots by apply_layout.
-            for (label, axis) in [(SPLIT_V, "v"), (SPLIT_H, "h")] {
-                let splitter = window.add_child(
-                    local_page(label, format!("splitter.html?axis={axis}")),
-                    LogicalPosition::new(0.0, BAR_HEIGHT),
-                    LogicalSize::new(1.0, 1.0),
-                )?;
-                splitter.hide()?;
             }
             // The stats panel of a fullscreen slot (local page); placed by apply_layout.
             window
@@ -4155,7 +4008,6 @@ fn main() {
                 let state = state.lock().unwrap();
                 power::set_keep_awake(&handle, state.config.keep_awake && any_pages(&state));
             }
-            away::watch_other_windows();
             start_auto_reload(handle.clone());
             resources::start(handle.clone());
             logins::start(handle.clone());
@@ -4173,13 +4025,10 @@ fn main() {
                     if minimized && !away::moving() {
                         let (to_tray, quitting) = tray::settings(&event_handle);
                         if !quitting {
-                            if away::is_away() && !away::in_tray() {
-                                // Its taskbar button was clicked while it was the active window
-                                // (Windows then minimizes it): it comes back.
-                                away::bring_back(&event_window);
-                            } else {
-                                away::send(&event_window, to_tray.minimize || away::in_tray());
-                            }
+                            // Already away, something minimized it anyway (Win+M, "minimize
+                            // all"): it goes back off-screen and stays away.
+                            let tray = if away::is_away() { away::in_tray() } else { to_tray.minimize };
+                            away::send(&event_window, tray);
                             return;
                         }
                     }
@@ -4187,30 +4036,19 @@ fn main() {
                         let _ = apply_layout(&event_handle);
                     }
                 }
-                // Its taskbar button clicked, or picked with Alt+Tab, while away. Focus that
-                // comes right after the app opened, reloaded or navigated a page by itself is
-                // WebView2's, not the player's: the window stays away.
-                // Focus that Windows hands on because another app's window was minimized isn't
-                // the player's either. The minimize event can arrive just after the focus, so
-                // the choice is made a moment later.
+                // Focus while away is never the player's: they bring the window back with its
+                // taskbar button (the stand-in's, see away.rs) or the tray icon. It comes from
+                // Windows or a page: the window stays away.
+                // Handed on a moment later: during the activation itself Windows undoes it.
                 WindowEvent::Focused(true) if away::is_away() && !away::moving() => {
-                    if after_page_activity() {
-                        println!("[window] focus right after a page change while away: staying away");
-                        return;
-                    }
+                    println!("[window] focus while away: staying away");
                     let app = event_handle.clone();
                     let window = event_window.clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(200));
                         let _ = app.run_on_main_thread(move || {
-                            if !away::is_away() {
-                                return;
-                            }
-                            if away::focus_is_handoff() {
-                                println!("[window] focus handed on after another window was minimized: staying away");
+                            if away::is_away() {
                                 away::refuse_focus(&window);
-                            } else {
-                                away::bring_back(&window);
                             }
                         });
                     });
@@ -4256,9 +4094,6 @@ fn main() {
             discord::test_discord,
             toggle_mute,
             rename_slot,
-            drag_split,
-            drag_split_end,
-            reset_layout,
             set_toolbar_hidden,
             get_settings,
             set_settings,

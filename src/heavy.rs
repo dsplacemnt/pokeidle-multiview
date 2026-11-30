@@ -106,7 +106,6 @@ pub fn reading(app: &AppHandle, id: u8, label: &str, mb: u64) {
         crate::log_event(&mut state, id, text);
     }
     if let Some(page) = app.get_webview(label) {
-        crate::page_activity();
         let _ = page.reload();
     }
 }

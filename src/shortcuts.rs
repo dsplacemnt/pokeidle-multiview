@@ -12,12 +12,11 @@ use std::collections::BTreeMap;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Every action, in the order the settings list shows them, with its default keys.
-pub const ACTIONS: [(&str, &str); 8] = [
+pub const ACTIONS: [(&str, &str); 7] = [
     ("focus1", "Ctrl+1"),
     ("focus2", "Ctrl+2"),
     ("focus3", "Ctrl+3"),
     ("focus4", "Ctrl+4"),
-    ("grid", "Ctrl+G"),
     ("reload_all", "Ctrl+Shift+R"),
     ("new_slot", "Ctrl+T"),
     ("economy", "Ctrl+E"),
@@ -118,9 +117,8 @@ pub fn run(app: &AppHandle, action: &str) {
     match action {
         "focus1" | "focus2" | "focus3" | "focus4" => {
             let id = action[5..].parse::<u8>().unwrap_or(1);
-            crate::toggle_focus(app, Some(id));
+            crate::show_slot(app, id);
         }
-        "grid" => crate::toggle_grid(app),
         "economy" => crate::toggle_economy(app),
         "reload_all" => crate::reload_all_games(app),
         "new_slot" => {
@@ -224,12 +222,15 @@ mod tests {
     #[test]
     fn saved_shortcuts_are_completed_and_cleaned() {
         let mut saved = BTreeMap::new();
-        saved.insert("grid".to_string(), "".to_string());
+        saved.insert("new_slot".to_string(), "".to_string());
         saved.insert("reload_all".to_string(), "shift+ctrl+l".to_string());
         saved.insert("gone".to_string(), "Ctrl+Q".to_string());
+        // The grid is gone: its old shortcut is dropped.
+        saved.insert("grid".to_string(), "Ctrl+G".to_string());
         let map = normalized(&saved);
         assert_eq!(map.len(), ACTIONS.len());
-        assert_eq!(map["grid"], "");
+        assert_eq!(map["new_slot"], "");
+        assert!(!map.contains_key("grid"));
         assert_eq!(map["reload_all"], "Ctrl+Shift+L");
         assert_eq!(map["focus1"], "Ctrl+1");
         assert!(!map.contains_key("gone"));
