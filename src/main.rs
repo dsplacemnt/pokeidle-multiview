@@ -3836,6 +3836,9 @@ struct GameReport {
     platform: Platform,
     #[serde(default)]
     channels: Vec<String>,
+    /// Partners the game marks as no longer active ("ativo": false).
+    #[serde(default)]
+    inactive: Vec<String>,
     #[serde(default)]
     linked: bool,
     /// When each bonus from this platform ends, in the server's clock (ms; 0 = none).
@@ -3913,6 +3916,23 @@ fn merge_partners(config: &mut Config, platform: Platform, partners: &[String]) 
     list.len() - before
 }
 
+/// Takes off `platform`'s priority list the channels that stopped being partners of the game:
+/// they were in the partner list it announced last time (`known_partners`) and aren't in
+/// `partners` now, or the game marks them inactive. A channel the player added by hand, never
+/// a partner, stays. Returns the channels taken off.
+fn drop_former_partners(config: &mut Config, platform: Platform, partners: &[String], inactive: &[String]) -> Vec<String> {
+    let known = config.known_partners.get(&platform).cloned().unwrap_or_default();
+    let gone: Vec<String> =
+        known.iter().chain(inactive.iter()).filter(|c| !partners.contains(c)).cloned().collect();
+    let list = match platform {
+        Platform::Kick => &mut config.kick_priority,
+        Platform::Twitch => &mut config.twitch_priority,
+    };
+    let removed: Vec<String> = list.iter().filter(|c| gone.contains(c)).cloned().collect();
+    list.retain(|c| !gone.contains(c));
+    removed
+}
+
 fn sync_on(config: &Config, platform: Platform) -> bool {
     match platform {
         Platform::Kick => config.kick_sync,
@@ -3930,7 +3950,7 @@ fn game_reported(app: &AppHandle, id: u8, json: &str) {
         report.channels.len(),
         report.linked
     );
-    let added = {
+    let list_changed = {
         let state = app.state::<Mutex<AppState>>();
         let mut state = state.lock().unwrap();
         state.linked.insert((id, report.platform), report.linked);
@@ -3943,21 +3963,50 @@ fn game_reported(app: &AppHandle, id: u8, json: &str) {
         if bonus_changed {
             state.redeemed.remove(&(id, report.platform));
         }
-        let added = if sync_on(&state.config, report.platform) && !report.channels.is_empty() {
-            merge_partners(&mut state.config, report.platform, &report.channels)
+        let platform = report.platform;
+        let (added, removed) = if sync_on(&state.config, platform) && !report.channels.is_empty() {
+            // Former partners go first, so new ones fit in the list's limit.
+            let removed = drop_former_partners(&mut state.config, platform, &report.channels, &report.inactive);
+            (merge_partners(&mut state.config, platform, &report.channels), removed)
         } else {
-            0
+            (0, Vec::new())
         };
-        if added > 0 {
-            println!("[sync] {}: {added} new partner channel(s) from the game", report.platform.name());
+        // The partner list is remembered (also with sync off), so the next one shows who left.
+        let mut partners_changed = false;
+        if !report.channels.is_empty() {
+            let mut sorted = report.channels.clone();
+            sorted.sort();
+            partners_changed = state.config.known_partners.get(&platform) != Some(&sorted);
+            if partners_changed {
+                let list = match platform {
+                    Platform::Kick => &state.config.kick_priority,
+                    Platform::Twitch => &state.config.twitch_priority,
+                };
+                let outside: Vec<&String> = list.iter().filter(|c| !sorted.contains(c)).collect();
+                println!("[sync] {}: partners {sorted:?}; in the priority list but not partners: {outside:?}", platform.name());
+                state.config.known_partners.insert(platform, sorted);
+            }
+        }
+        for channel in &removed {
+            let text = format!("{}: {channel} is no longer a partner in the game: taken off the priority list", platform.name());
+            println!("[sync] {text}");
+            for id in state.config.slots.iter().map(|s| s.id).collect::<Vec<_>>() {
+                log_event(&mut state, id, text.clone());
+            }
+        }
+        if added > 0 || !removed.is_empty() || partners_changed {
+            if added > 0 {
+                println!("[sync] {}: {added} new partner channel(s) from the game", platform.name());
+            }
             save_and_publish(app, &state);
         } else if bonus_changed {
             // The slot headers show the running bonuses.
             publish(app, &state);
         }
-        added
+        added > 0 || !removed.is_empty()
     };
-    if added > 0 {
+    // The list changed: the manager swaps the streams now (a former partner's page closes).
+    if list_changed {
         AUTO_WAKE.store(true, Ordering::SeqCst);
     }
     let _ = app.emit_to("settings", "automation", automation_view(app));
@@ -3978,6 +4027,39 @@ mod sync_tests {
         assert_eq!(config.kick_priority, vec!["matta", "axt", "cogu", "yetz"]);
         assert_eq!(merge_partners(&mut config, Platform::Kick, &partners), 0);
         assert!(config.twitch_priority.is_empty());
+    }
+
+    #[test]
+    fn only_former_partners_leave_the_list() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+        let mut config = Config {
+            // "mine" was added by hand (never a partner); "surskity" was a partner.
+            kick_priority: s(&["axt", "surskity", "mine", "matta"]),
+            ..Config::default()
+        };
+        config.known_partners.clear();
+        // No partner list known yet: nobody leaves (except what the game marks inactive).
+        assert!(drop_former_partners(&mut config, Platform::Kick, &s(&["axt", "matta"]), &[]).is_empty());
+        assert_eq!(drop_former_partners(&mut config, Platform::Kick, &s(&["axt", "matta"]), &s(&["surskity"])), s(&["surskity"]));
+        assert_eq!(config.kick_priority, s(&["axt", "mine", "matta"]));
+        // Known partners: the one that drops out leaves, the hand-added one stays.
+        config.known_partners.insert(Platform::Kick, s(&["axt", "matta"]));
+        assert_eq!(drop_former_partners(&mut config, Platform::Kick, &s(&["axt"]), &[]), s(&["matta"]));
+        assert_eq!(config.kick_priority, s(&["axt", "mine"]));
+        assert!(config.twitch_priority.is_empty());
+    }
+
+    #[test]
+    fn a_config_from_before_drops_surskity_but_not_unknown_channels() {
+        // A 0.30.0 config: no known_partners saved, so it starts from the built-in list.
+        let mut config: Config =
+            serde_json::from_str(r#"{"kick_priority":["axt","surskity","yulla"],"twitch_priority":["rodil","surskity11"]}"#).unwrap();
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+        let kick_now = s(&["axt", "rodil", "yetz"]);
+        assert_eq!(drop_former_partners(&mut config, Platform::Kick, &kick_now, &[]), s(&["surskity"]));
+        assert_eq!(config.kick_priority, s(&["axt", "yulla"]));
+        assert_eq!(drop_former_partners(&mut config, Platform::Twitch, &s(&["rodil"]), &[]), s(&["surskity11"]));
+        assert_eq!(config.twitch_priority, s(&["rodil"]));
     }
 }
 

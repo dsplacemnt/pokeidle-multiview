@@ -3,6 +3,24 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.30.1',
+    date: '2026-12-02',
+    notes: {
+      pt: [
+        'Com "Manter atualizada pelo jogo" ligado, um canal que sai da lista de parceiros do jogo agora sai também da sua lista de prioridade. Antes ele continuava sendo aberto e ocupava uma das lives sem dar bônus. Canais que você colocou à mão e nunca foram parceiros continuam na lista.',
+        'O histórico de cada conta avisa quando um canal sai da lista.',
+      ],
+      en: [
+        'With "Keep updated from the game" on, a channel that leaves the game\'s partner list now leaves your priority list too. Before, it kept being opened and took one of the streams without giving any bonus. Channels you added by hand that were never partners stay on the list.',
+        'Each account\'s activity log says when a channel leaves the list.',
+      ],
+      es: [
+        'Con "Mantener actualizada desde el juego" activado, un canal que sale de la lista de canales asociados del juego ahora sale también de tu lista de prioridad. Antes seguía abriéndose y ocupaba uno de los streams sin dar ningún bono. Los canales que agregaste a mano y nunca fueron asociados siguen en la lista.',
+        'El historial de cada cuenta avisa cuando un canal sale de la lista.',
+      ],
+    },
+  },
+  {
     version: '0.30.0',
     date: '2026-12-01',
     notes: {

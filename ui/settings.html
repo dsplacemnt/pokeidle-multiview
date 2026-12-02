@@ -656,8 +656,8 @@
         renderList(platform, view[platform]);
         document.getElementById(`sync-${platform}`).checked = view[platform].sync;
         document.getElementById(`sync-${platform}-hint`).textContent = view[platform].partners
-          ? t('New partner channels of the game are added at the end of the list (the game has {n} on {platform}).', { n: view[platform].partners, platform: NAMES[platform] })
-          : t('New partner channels of the game are added at the end of the list (waiting for the game to announce them).');
+          ? t('New partner channels of the game are added at the end of the list, and the ones that leave the game are taken off (the game has {n} on {platform}).', { n: view[platform].partners, platform: NAMES[platform] })
+          : t('New partner channels of the game are added at the end of the list, and the ones that leave the game are taken off (waiting for the game to announce them).');
       }
       twitchCount.value = String(view.twitch.lives_per_slot);
       // While a goal's hours are being typed, the cards aren't rebuilt under the cursor.

@@ -202,6 +202,32 @@ pub enum SlotMode {
     Streams,
 }
 
+/// The game's partner channels as of 2026-12-01 plus the ones that had just left it (surskity
+/// on Kick, surskity11 on Twitch): where nothing is saved yet (a config from before the app
+/// remembered them), the first list the game announces is compared with this one, so a
+/// partner that left before the update leaves everyone's priority list too.
+fn starting_partners() -> std::collections::HashMap<Platform, Vec<String>> {
+    let list = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+    std::collections::HashMap::from([
+        (
+            Platform::Kick,
+            list(&[
+                "axt", "biscoitao", "brtt", "clovaobengalalol", "cogu", "daniels", "denissnider", "dersin2k",
+                "faturetosl", "fnblol", "guaxilol1", "kennzy", "luccatv", "matta", "mecmeno", "ookina8",
+                "patopapao2", "revolta", "rodil", "surskity", "techzz", "tftoddy", "yetz", "yoda",
+            ]),
+        ),
+        (
+            Platform::Twitch,
+            list(&[
+                "axtlol", "biscoitao", "brtt", "clovaobengala", "cogu", "daniels", "denissnidertv", "dersin2k",
+                "faturetosl", "fnblol9", "guaxilol1", "kennzy", "luccatv", "matta", "mecmeno", "ookina",
+                "patopapao", "revolta", "rodil", "surskity11", "techzz", "tftoddy", "yetz",
+            ]),
+        ),
+    ])
+}
+
 /// Cleans the Twitch priority list: logins or links become lowercase logins, invalid and
 /// repeated entries are dropped, at most MAX_KICK_PRIORITY are kept.
 pub fn clean_twitch_priority(raw: &[String]) -> Vec<String> {
@@ -316,6 +342,11 @@ pub struct Config {
     pub kick_sync: bool,
     #[serde(default)]
     pub twitch_sync: bool,
+    /// The game's partner channels as it last announced them, per platform. With sync on, a
+    /// channel that drops out of them is taken off the priority list (main.rs game_reported):
+    /// only one that was a partner, never one the player added by hand.
+    #[serde(default = "starting_partners")]
+    pub known_partners: std::collections::HashMap<Platform, Vec<String>>,
     /// Last seen channel points of each account on each channel, keyed
     /// "<slot>:<platform>:<channel>" (see `balance_key`). Each account prefers, among the live
     /// channels of the priority lists, the ones where it has the most points.
@@ -436,6 +467,7 @@ impl Default for Config {
             twitch_lives_per_slot: DEFAULT_TWITCH_LIVES,
             kick_sync: false,
             twitch_sync: false,
+            known_partners: starting_partners(),
             balances: std::collections::HashMap::new(),
             follows: std::collections::HashMap::new(),
             kick_daily: false,

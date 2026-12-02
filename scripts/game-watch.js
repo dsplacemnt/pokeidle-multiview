@@ -763,20 +763,20 @@
     for (const platform of ['kick', 'twitch']) {
       const info = state[platform];
       if (!info || !Array.isArray(info.oficiais)) continue;
-      const channels = info.oficiais
-        .filter((c) => c && c.ativo !== false)
-        .map((c) => String(c.slug || c.login || '').toLowerCase())
-        .filter(Boolean);
+      const name = (c) => String(c.slug || c.login || '').toLowerCase();
+      const channels = info.oficiais.filter((c) => c && c.ativo !== false).map(name).filter(Boolean);
+      // Partners the game itself marks as no longer active: the app takes them off its lists.
+      const inactive = info.oficiais.filter((c) => c && c.ativo === false).map(name).filter(Boolean);
       const linked = info.vinculado === true;
       // When each bonus of this account on this platform ends (server time, ms; 0 = none).
       const b = info.bonus || {};
       const bonus = { xp: Number(b.xp) || 0, capture: Number(b.captura) || 0, lure: Number(b.shiny) || 0 };
-      const key = JSON.stringify([channels, linked, bonus]);
+      const key = JSON.stringify([channels, inactive, linked, bonus]);
       if (last[platform] === key) continue;
       last[platform] = key;
       // The server's clock, so the app can correct a PC clock that is off.
       const now = Number(state.servidorAgora) || 0;
-      report({ platform, channels, linked, bonus, now });
+      report({ platform, channels, inactive, linked, bonus, now });
     }
   }
 
