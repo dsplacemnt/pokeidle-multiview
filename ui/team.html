@@ -25,13 +25,16 @@
     html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
       font: 13px/1.45 "Segoe UI", system-ui, sans-serif; }
     body { display: flex; flex-direction: column; overflow: hidden; }
-    header { padding: 16px 20px 12px; display: grid; gap: 3px; flex: none; }
+    /* One centred column for the whole board (title, filters, cards or table, footer), as wide as
+       what it shows (--page-w, set by render): the sides take the rest of a wide window. */
+    body { --page-w: 1600px; --side: max(20px, calc((100vw - var(--page-w)) / 2)); }
+    header { padding: 16px var(--side) 12px; display: grid; gap: 3px; flex: none; }
     h1 { margin: 0; font-size: 18px; color: var(--accent); }
     header p { margin: 0; color: var(--muted); }
 
     /* Top: two sections, one under the other and left-aligned. What to show (the accounts, then
        Ranking on its own) and, below it, the filters in a box of the same look. */
-    .top { flex: none; display: grid; gap: 8px; padding: 0 20px 12px; }
+    .top { flex: none; display: grid; gap: 8px; padding: 0 var(--side) 12px; }
     .toprow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
     /* A section box. Baseline-aligned: the small caps label sits on the same line as the texts
        next to it (centring the boxes left it looking low). */
@@ -77,14 +80,16 @@
     button.icon.spin span { display: inline-block; animation: spin 1s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
-    .notice { flex: none; margin: 0 20px 10px; padding: 8px 12px; border-radius: 8px; background: rgba(255, 138, 122, .1);
+    .notice { flex: none; margin: 0 var(--side) 10px; padding: 8px 12px; border-radius: 8px; background: rgba(255, 138, 122, .1);
       color: var(--bad); }
     .notice.soft { background: rgba(242, 193, 78, .08); color: var(--accent); }
 
-    main { flex: 1; min-height: 0; overflow: auto; padding: 0 20px 14px; }
+    main { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--side) 14px; }
 
     /* Tables: fixed columns so every group lines up, numbers right-aligned in tabular figures. */
-    table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
+    /* In the main window, which can be narrower than the table: it scrolls sideways instead of
+       squeezing its fixed columns. */
+    table { width: min(100%, 1600px); min-width: 960px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
     th { position: sticky; top: 0; z-index: 2; background: var(--bg); color: var(--muted); font-weight: 600; font-size: 11.5px;
       text-align: left; padding: 8px 10px 7px; border-bottom: 1px solid var(--line-strong); vertical-align: bottom;
       text-transform: uppercase; letter-spacing: .03em; line-height: 1.3; }
@@ -188,10 +193,63 @@
     .empty { display: grid; place-items: center; gap: 6px; text-align: center; color: var(--muted); padding: 60px 20px; }
     .empty b { color: var(--text); font-size: 14px; }
 
-    footer { flex: none; padding: 9px 20px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    /* Summary: a card per account with its best Pokémon for PvE. */
+    body.overview .only-list { display: none; }
+    /* The accounts share the width (auto-fit: no empty columns), wrapping below 300 px each;
+       never wider than 560 px a card (--n = how many accounts), so one or two accounts don't
+       stretch across a big screen. */
+    .cards { --n: 4; display: grid; gap: 14px; padding-top: 4px; max-width: calc(var(--n) * 560px + (var(--n) - 1) * 14px);
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 12px; display: flex;
+      flex-direction: column; gap: 12px; min-width: 0; }
+    .card-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+    .card-head .acct { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .card-head .meta { margin-left: auto; color: var(--dim); font-size: 12px; white-space: nowrap; flex: none; }
+    /* The game's own sprite, cut from its sprite sheet (see spriteEl): centred on the drawing. */
+    .spr { position: relative; flex: none; overflow: hidden; display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 8px; background: rgba(255, 255, 255, .035); }
+    .spr i { position: absolute; left: 50%; top: 50%; image-rendering: pixelated; background-repeat: no-repeat; }
+    .spr.none::after { content: ''; width: 34%; height: 34%; border-radius: 50%; background: var(--chip-active); }
+    .pkcell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .pkcell > div { min-width: 0; flex: 1; }
+    .pick-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: center; }
+    .pick-row > div { display: grid; gap: 3px; min-width: 0; }
+    .pick { display: grid; gap: 3px; min-width: 0; }
+    .pick + .pick { border-top: 1px solid var(--line); padding-top: 11px; }
+    .pick .what { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+    .pick .who { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+    .pick .who .nm { font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .pick .lv { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: -2px; }
+    .pick .who .val { margin-left: auto; font-weight: 700; white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
+    .pick .who .val.up { color: var(--good); }
+    .pick .why { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pick .why.wrap { white-space: normal; }
+    .pick .why b { color: var(--text); font-weight: 600; }
+    .fighter { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; row-gap: 2px; font-size: 12px;
+      color: var(--muted); white-space: nowrap; border-top: 1px solid var(--line); padding-top: 10px; min-width: 0; }
+    .fighter > span { flex: none; }
+    .fighter .nm { color: var(--text); font-weight: 600; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    /* What it means, on its own line: the name keeps the room. */
+    .fighter .status { flex-basis: 100%; }
+    .fighter .spr.mini { align-self: center; border-radius: 5px; margin: -4px 0; }
+    .fighter .ok { color: var(--good); }
+    .alert { font-size: 12px; line-height: 1.4; color: var(--accent); background: rgba(242, 193, 78, .08); border-radius: 8px; padding: 7px 10px; }
+    .alert.bad { color: var(--bad); background: rgba(255, 138, 122, .1); }
+    .card .more { align-self: flex-start; margin-top: auto; background: transparent; border: 0; padding: 2px 0; color: var(--muted);
+      font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .card .more:hover { color: var(--accent); }
+    .card .note { color: var(--muted); font-size: 13px; line-height: 1.5; }
+
+    footer { flex: none; padding: 9px var(--side) 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 
     /* A narrow window: the Mega stone goes into the form's tooltip, "Power now" goes away. */
     @media (max-width: 1040px) { .form .stone { display: none; } }
+    /* A short main window: the board's own room goes to the cards and the list (the description
+       and the Exp. Share note are the first to go). */
+    @media (max-height: 620px) {
+      header { padding-top: 10px; padding-bottom: 8px; }
+      header p, footer { display: none; }
+    }
   </style>
   <script src="i18n.js"></script>
   <script src="team-analysis.js"></script>
@@ -203,19 +261,20 @@
   </header>
   <div class="top">
     <div class="toprow">
-      <div class="sect" id="tabs"></div>
+      <button id="overview" class="rank-tab" data-i18n-title title="Each account's best Pokémon for PvE, side by side"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span data-i18n>Summary</span></button>
       <span class="divider"></span>
-      <button id="ranking" class="rank-tab" data-i18n-title title="Everyone from every account, strongest first"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 14v4M8 20h8"/></svg><span data-i18n>Ranking</span></button>
+      <div class="sect" id="tabs"></div>
       <button id="refresh" class="icon end" data-i18n-title title="Download the game's data again"><span>↻</span></button>
+      <button id="close" class="icon" data-i18n-title title="Close and go back to the game (Esc)"><span>✕</span></button>
     </div>
     <div class="toprow">
       <div class="sect filters">
         <span class="label" data-i18n>Filters</span>
         <label class="field" data-i18n-title title="Everyone is compared as if at this level: what counts is the species and how it was born, not how much it was leveled"><span data-i18n>Compare at Lv</span> <input id="level" type="number" min="1" max="99999" step="50"></label>
+        <span class="vsep only-list"></span>
+        <label class="field only-list" data-i18n-title title="Leaves out Pokémon whose best final form (last evolution or Mega) has a lower Score. 0 shows everyone. The team always shows."><span data-i18n>Min. final Score</span> <input id="min" type="number" min="0" max="10" step="0.1"></label>
         <span class="vsep"></span>
-        <label class="field" data-i18n-title title="Leaves out Pokémon whose best final form (last evolution or Mega) has a lower Score. 0 shows everyone."><span data-i18n>Min. final Score</span> <input id="min" type="number" min="0" max="10" step="0.1"></label>
-        <span class="vsep"></span>
-        <label class="switch" data-i18n-title title="Count Mega Evolutions (they need the Mega stone): in the final forms, the Score Potential and the ranking"><input id="megas" type="checkbox"><span data-i18n>Megas</span><span class="track"></span></label>
+        <label class="switch" data-i18n-title title="Count Mega Evolutions (they need the Mega stone): in the final forms, the Score Potential and the best to level"><input id="megas" type="checkbox"><span data-i18n>Megas</span><span class="track"></span></label>
       </div>
     </div>
   </div>
@@ -232,7 +291,7 @@
       FIGHTING: '#ce4069', POISON: '#a259c8', GROUND: '#d27a40', FLYING: '#7f9bd9', PSYCHIC: '#ef6f7a', BUG: '#8cb030',
       ROCK: '#b9a96b', GHOST: '#5869b0', DRAGON: '#3a6ec4', DARK: '#5a5366', STEEL: '#5a8ea2', FAIRY: '#d47fcf',
     };
-    const RANKING = 'ranking';
+    const OVERVIEW = 'overview';
     const narrow = () => window.innerWidth <= 1040;
     let engine = null;
     let gameInfo = null;
@@ -270,6 +329,31 @@
     };
     const td = (cls, ...kids) => { const c = el('td', cls); c.append(...kids); return c; };
 
+    // ---- sprites: each Pokémon as the game draws it ----
+    // look → where it is on the game's sprite sheet ({src, x, y, w, h, trim}), from game.rs.
+    let sprites = {};
+    const lookOf = (pk) => Number(pk.shiny && pk.lookShiny ? pk.lookShiny : pk.looktype) || null;
+    // A box of `size` px with the Pokémon's first frame, scaled to fit and centred on the drawing
+    // ("trim", measured by the game page); a dot when the sprite isn't known yet.
+    function spriteEl(pk, size) {
+      const box = el('span', 'spr');
+      box.style.width = box.style.height = `${size}px`;
+      const s = sprites[lookOf(pk)];
+      if (!s) { box.classList.add('none'); return box; }
+      const [x, y, w, h] = Array.isArray(s.trim) ? s.trim : [s.x, s.y, s.w, s.h];
+      // Pixel art: whole steps when growing (no half pixels), any size when shrinking.
+      let scale = Math.min((size - 4) / w, (size - 4) / h);
+      if (scale > 1) scale = Math.max(1, Math.floor(scale * 2) / 2);
+      const img = el('i');
+      Object.assign(img.style, {
+        width: `${w}px`, height: `${h}px`,
+        backgroundImage: `url("${s.src}")`, backgroundPosition: `-${x}px -${y}px`,
+        transform: `translate(-50%, -50%) scale(${scale})`,
+      });
+      box.append(img);
+      return box;
+    }
+
     // Where a Pokémon is, as the game shows it.
     function placeOf(list, pk) {
       if (pk.slot != null) return 'team';
@@ -287,8 +371,10 @@
       for (const pk of list.mons) {
         const a = engine.analyse(pk, level(), { megas: megas() });
         if (!a) continue;
-        if (a.potential < minScore() - 1e-9) { hidden++; continue; }
-        rows.push({ pk, a, place: placeOf(list, pk), active: pk.id === list.activeId, slot });
+        const place = placeOf(list, pk);
+        // The team always shows: the filter is for finding who's worth leveling among the rest.
+        if (place !== 'team' && a.potential < minScore() - 1e-9) { hidden++; continue; }
+        rows.push({ pk, a, place, active: pk.id === list.activeId, slot });
       }
       return { rows, hidden };
     }
@@ -297,15 +383,19 @@
     function pokemonCell(r, withWhere) {
       const { pk, a } = r;
       const cell = el('td');
+      const wrap = el('div', 'pkcell');
+      const text = el('div');
+      wrap.append(spriteEl(pk, 34), text);
+      cell.append(wrap);
       const line = el('div', 'name');
       const nm = el('span', 'nm', pk.nome);
       nm.title = pk.nome;
       line.append(nm, el('span', 'lv', `Lv ${Number(pk.level).toLocaleString(locale())}`));
-      cell.append(line);
+      text.append(line);
       if (withWhere) {
         const where = el('div', 'where', `${r.slot.name} · ${PLACE_NAME()[r.place]}`);
         where.title = where.textContent;
-        cell.append(where);
+        text.append(where);
       }
       const chips = el('div', 'chips');
       for (const ty of a.types) {
@@ -316,7 +406,7 @@
       if (r.active) chips.append(el('span', 'tag active', t('fighting')));
       if (pk.starter) chips.append(el('span', 'tag', t('starter')));
       if (pk.shiny) chips.append(el('span', 'tag shiny', t('shiny')));
-      cell.append(chips);
+      text.append(chips);
       return cell;
     }
 
@@ -411,7 +501,9 @@
     const DMG_TITLE = () => t('Damage per second against a neutral target at the comparison level, with the stat each category uses (Physical → ATK, Special → SP.ATK). The bright line is the one its fights use.');
     const SCORE_TITLE = () => t("The game's Score now → the best Score among its final forms and Megas (Score Potential)");
     const FORMS_TITLE = () => t('What it can become (every branch and Mega, Megas need their stone) and its best damage there, at the comparison level');
-    const POWER_TITLE = () => t("The game's own PvE power now, at its current level");
+    const POWER_TITLE = () => t('The power the game shows for it now, at its current level');
+    // The power the game itself shows on the Pokémon (its list sends it); none in old lists.
+    const gamePower = (pk) => (Number.isFinite(Number(pk.poder)) ? Number(pk.poder) : null);
 
     function groupRow(label, count, cols, hint) {
       const tr = el('tr', 'group');
@@ -460,7 +552,9 @@
       const body = el('tbody');
       for (const place of ['team', 'collection', 'depot', 'out']) {
         const group = rows.filter((r) => r.place === place)
-          .sort((x, y) => (place === 'team' ? x.pk.slot - y.pk.slot : y.a.best.dps - x.a.best.dps));
+          // The team in its order; the rest by how strong leveling them makes them (the same
+          // measure as "Best to level" in the summary).
+          .sort((x, y) => (place === 'team' ? x.pk.slot - y.pk.slot : y.a.top.power - x.a.top.power));
         if (!group.length) continue;
         body.append(groupRow(PLACE_NAME()[place], group.length, cols));
         for (const r of group) {
@@ -474,7 +568,7 @@
             td('c sep tight', qualityBadge(pk.quality)),
             td('c tight', potencyBadge(pk.potencia)),
             td('c tight', ivBadge(ivTotal)),
-            ...(power ? [td('r sep', el('span', 'num' + (a.powerNow < 1000 ? ' dim' : ''), big(a.powerNow)))] : []),
+            ...(power ? [td('r sep', gamePower(pk) === null ? el('span', 'none', '—') : el('span', 'num' + (gamePower(pk) < 1000 ? ' dim' : ''), big(gamePower(pk))))] : []),
             td('sep', a.forms.length ? formsBox(a.forms) : el('span', 'none', t('final form'))),
           );
           body.append(tr);
@@ -492,56 +586,157 @@
       main.replaceChildren(tbl);
     }
 
-    function renderRanking() {
-      const main = document.getElementById('main');
-      const all = slots.flatMap((s) => rowsOf(s).rows);
-      if (!all.length) {
-        main.replaceChildren(empty(t('No list yet'), t("The game sends each account's Pokémon a few seconds after it loads.")));
-        return;
+    // ---- summary: one card per account ----
+    // A list older than this gets a note (the game sends a new one whenever it's open).
+    const OLD_LIST = 24 * 3600 * 1000;
+
+    // An account's picks: the strongest Pokémon now (the game's own power), the best to level
+    // (the strongest at the comparison level, after evolving: the game's PvE power, the same
+    // level for everyone) and the one fighting. Megas only while they count.
+    function picksOf(slot) {
+      const list = slot.list;
+      if (!engine || !list?.mons) return null;
+      const all = [];
+      for (const pk of list.mons) {
+        const a = engine.analyse(pk, level(), { megas: megas() });
+        if (a) all.push({ pk, a, place: placeOf(list, pk), active: pk.id === list.activeId, slot });
       }
-      all.sort((x, y) => y.a.best.dps - x.a.best.dps);
-      const lv = level().toLocaleString(locale());
-      // "With Mega" only while Megas count.
-      const withMega = megas();
-      const tbl = table(
-        [['36px'], [null], [withMega ? '132px' : '180px'], ['232px'], ...(withMega ? [['26%']] : []), ['86px']],
-        [
-          th('#', 'c'),
-          th(t('Pokémon')),
-          th(t('Best form'), 'sep', t('Its strongest form without a Mega (itself, or what it evolves into)')),
-          th(t('Damage @Lv {lv}', { lv }), 'sep', DMG_TITLE()),
-          ...(withMega ? [th(t('With Mega'), 'sep', t('Its best Mega and the damage there (needs the Mega stone)'))] : []),
-          th(t('Score'), 'r sep', SCORE_TITLE()),
-        ],
-      );
-      const body = el('tbody');
-      all.forEach((r, i) => {
-        const { pk, a } = r;
-        const tr = el('tr', 'row');
-        const best = el('td', 'sep');
-        if (a.best.self) best.append(el('span', 'none', t('itself')));
-        else {
-          const nm = el('div', 'name');
-          const s = el('span', 'nm', a.best.name);
-          s.title = a.best.name;
-          nm.append(s);
-          best.append(nm, el('div', 'where', t('evolves from {name}', { name: pk.nome })));
+      if (!all.length) return null;
+      const strongest = [...all].sort((x, y) => (gamePower(y.pk) ?? -1) - (gamePower(x.pk) ?? -1) || y.a.powerNow - x.a.powerNow)[0];
+      const train = [...all].sort((x, y) => y.a.top.power - x.a.top.power)[0];
+      return { strongest, train, fighter: all.find((r) => r.active) ?? null };
+    }
+
+    const lvText = (pk) => t('Lv {n}', { n: Number(pk.level).toLocaleString(locale()) });
+    const ratioText = (x) => x.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    // "2 min ago", "3 h ago", "2 days ago".
+    function ago(ms) {
+      const m = Math.max(0, Math.round(ms / 60000));
+      if (m < 1) return t('just now');
+      if (m < 60) return t('{n} min ago', { n: m });
+      const h = Math.round(m / 60);
+      if (h < 48) return t('{n} h ago', { n: h });
+      return t('{n} days ago', { n: Math.round(h / 24) });
+    }
+    // What leveling it leads to: "Becomes X" or "Already its strongest form".
+    function becomes(r) {
+      const top = r.a.top;
+      if (top.self) return t('Already at its strongest form');
+      return top.mega ? t('Becomes {name} (needs {stone})', { name: top.name, stone: top.mega.stone }) : t('Becomes {name}', { name: top.name });
+    }
+    // The stat its fights use has a low IV (red or orange in the game's colours).
+    function weakStat(r) {
+      const cats = r.a.cats;
+      const best = [cats.PHYSICAL, cats.SPECIAL].filter(Boolean).sort((x, y) => y.dps - x.dps)[0];
+      if (!best) return null;
+      const special = best === cats.SPECIAL;
+      const iv = r.pk.ivs?.[special ? 'spAtk' : 'atk'];
+      return tiers.ivStat(iv) <= 2 ? { stat: special ? 'SP.ATK' : 'ATK', iv } : null;
+    }
+
+    function pickBlock(what, r, value, valueCls, why) {
+      const box = el('div', 'pick');
+      box.append(el('span', 'what', what));
+      // The Pokémon's sprite at the left of its name and the lines about it.
+      const row = el('div', 'pick-row');
+      const text = el('div');
+      row.append(spriteEl(r.pk, 48), text);
+      const who = el('div', 'who');
+      const nm = el('span', 'nm', r.pk.nome);
+      nm.title = `${r.pk.nome} · ${lvText(r.pk)} · ${PLACE_NAME()[r.place]}`;
+      // The name shares its line only with the value; its level and place go just below.
+      who.append(nm);
+      if (value) who.append(el('span', 'val' + (valueCls ? ` ${valueCls}` : ''), value));
+      text.append(who, el('div', 'lv', `${lvText(r.pk)} · ${PLACE_NAME()[r.place]}`));
+      for (const line of why) {
+        const w = el('div', 'why' + (line.wrap ? ' wrap' : ''));
+        w.append(...line.parts);
+        if (!line.wrap) w.title = w.textContent;
+        text.append(w);
+      }
+      box.append(row);
+      return box;
+    }
+    const line = (...parts) => ({ parts });
+    const wrapLine = (...parts) => ({ parts, wrap: true });
+
+    function accountCard(slot) {
+      const card = el('div', 'card');
+      const head = el('div', 'card-head');
+      const acct = el('span', 'acct', slot.name);
+      acct.title = slot.name;
+      head.append(acct);
+      const list = slot.list;
+      const age = list?.at ? Date.now() - list.at : null;
+      if (age !== null) head.append(el('span', 'meta', t('list {when}', { when: ago(age) })));
+      else if (slot.mode === 'streams') head.append(el('span', 'meta', t('Streams only')));
+      card.append(head);
+
+      const p = picksOf(slot);
+      if (!p) {
+        card.append(el('div', 'note', slot.mode === 'streams'
+          ? t("This account's game runs on another PC, so its Pokémon can't be read here. Open its game here once (Game + streams) to see them.")
+          : t("No list yet: the game sends this account's Pokémon a few seconds after it loads.")));
+        return card;
+      }
+      const { strongest, train, fighter } = p;
+
+      // 1. The strongest now: for gyms and bosses.
+      const sp = gamePower(strongest.pk);
+      card.append(pickBlock(t('Strongest now'), strongest, sp === null ? null : t('Power {n}', { n: sp.toLocaleString(locale()) }), '',
+        [line(t('Your best for gyms and bosses.'))]));
+
+      // 2. The best to level: how much stronger it ends up than the strongest one, same level.
+      const why = [line(becomes(train))];
+      if (train === strongest) {
+        why.push(line(t('The same one: keep leveling it.')));
+        card.append(pickBlock(t('Best to level'), train, null, '', why));
+      } else {
+        const ratio = train.a.top.power / Math.max(1, strongest.a.top.power);
+        const value = ratio >= 1.05 ? `×${ratioText(ratio)}` : null;
+        const vs = el('span');
+        vs.append(ratio >= 1.05
+          ? t('At the same level it ends up {x}× as strong as {name}.', { x: ratioText(ratio), name: strongest.pk.nome })
+          : t('At the same level it ends up about as strong as {name}.', { name: strongest.pk.nome }));
+        why.push(wrapLine(vs));
+        const block = pickBlock(t('Best to level'), train, value, 'up', why);
+        if (value) block.querySelector('.val').title = t('How strong it ends up compared with {name}, both at Lv {lv}', { name: strongest.pk.nome, lv: level().toLocaleString(locale()) });
+        card.append(block);
+      }
+
+      // 3. Who is fighting now, and whether that's the one worth leveling.
+      if (fighter) {
+        const f = el('div', 'fighter');
+        const fn = el('span', 'nm', fighter.pk.nome);
+        fn.title = fighter.pk.nome;
+        const mini = spriteEl(fighter.pk, 22);
+        mini.classList.add('mini');
+        f.append(el('span', '', t('Fighting now:')), mini, fn, el('span', '', lvText(fighter.pk)));
+        if (fighter === train) f.append(el('span', 'status ok', `✓ ${t("It's the best to level")}`));
+        else if (fighter === strongest) f.append(el('span', 'status', t("It's your strongest")));
+        card.append(f);
+        const weak = weakStat(fighter);
+        if (weak) {
+          card.append(el('div', 'alert bad', t('{name} has IV {iv} in {stat}, the stat its moves use: it hits much weaker than its Score suggests.', { name: fighter.pk.nome, iv: weak.iv, stat: weak.stat })));
         }
-        const mega = el('td', 'sep');
-        if (a.bestMega) mega.append(formsBox([a.bestMega]));
-        else mega.append(el('span', 'none', '—'));
-        tr.append(
-          td('c', el('span', 'rank' + (i < 3 ? ' top' : ''), String(i + 1))),
-          pokemonCell(r, true),
-          best,
-          td('sep', catsBox(pk, a.best.cats)),
-          ...(withMega ? [mega] : []),
-          (() => { const c = scoreCell(a); c.classList.add('sep'); return c; })(),
-        );
-        body.append(tr);
-      });
-      tbl.append(body);
-      main.replaceChildren(tbl);
+      }
+      if (age !== null && age > OLD_LIST) {
+        card.append(el('div', 'alert', slot.mode === 'streams'
+          ? t("Last list {when}: this account's game runs on another PC, so it doesn't update here.", { when: ago(age) })
+          : t("Last list {when}: open this account's game to update it.", { when: ago(age) })));
+      }
+      const more = el('button', 'more', `${t('See all its Pokémon')} →`);
+      more.addEventListener('click', () => { tab = slot.id; store.set('tab', tab); render(); });
+      card.append(more);
+      return card;
+    }
+
+    function renderOverview() {
+      const box = el('div', 'cards');
+      box.style.setProperty('--n', String(Math.max(1, slots.length)));
+      box.style.marginInline = 'auto';
+      box.append(...slots.map(accountCard));
+      document.getElementById('main').replaceChildren(box);
     }
 
     function empty(title, text) {
@@ -559,7 +754,8 @@
         return b;
       });
       tabs.replaceChildren(el('span', 'label', t('Accounts')), ...buttons);
-      document.getElementById('ranking').classList.toggle('on', tab === RANKING);
+      document.getElementById('overview').classList.toggle('on', tab === OVERVIEW);
+      document.body.classList.toggle('overview', tab === OVERVIEW);
     }
 
     function renderFoot() {
@@ -588,7 +784,11 @@
     }
 
     function render() {
-      if (listsLoaded && tab !== RANKING && !slots.some((s) => s.id === tab)) tab = slots[0]?.id ?? RANKING;
+      if (listsLoaded && tab !== OVERVIEW && !slots.some((s) => s.id === tab)) tab = OVERVIEW;
+      // The column's width: the cards side by side (560 px each, at least room for the bar and
+      // filters), or the table's 1600 px.
+      const n = Math.max(1, slots.length);
+      document.body.style.setProperty('--page-w', `${tab === OVERVIEW ? Math.max(1100, n * 560 + (n - 1) * 14) : 1600}px`);
       renderTabs();
       renderNotice();
       renderFoot();
@@ -601,7 +801,7 @@
         main.replaceChildren(empty(t('No slots yet'), t('Add an account with + SLOT on the top bar.')));
         return;
       }
-      if (tab === RANKING) renderRanking();
+      if (tab === OVERVIEW) renderOverview();
       else renderSlot(slots.find((s) => s.id === tab));
     }
 
@@ -609,7 +809,18 @@
       try { slots = await invoke('get_team_lists'); } catch (e) { console.error(e); }
       listsLoaded = true;
       render();
+      loadSprites();
     }
+    // The icons; redrawn only when some are new (the game pages report them as the lists come).
+    async function loadSprites() {
+      let next = null;
+      try { next = await invoke('get_team_sprites'); } catch (e) { console.error(e); }
+      if (!next || Object.keys(next).length === Object.keys(sprites).length) return;
+      sprites = next;
+      render();
+    }
+    let spriteTimer = null;
+    listen('team-sprites', () => { clearTimeout(spriteTimer); spriteTimer = setTimeout(loadSprites, 800); });
     async function loadData(refresh) {
       loadingData = true;
       const btn = document.getElementById('refresh');
@@ -636,16 +847,23 @@
       });
     }
     megasInput.addEventListener('change', () => { store.set('megas', megas()); render(); });
-    document.getElementById('ranking').addEventListener('click', () => { tab = RANKING; store.set('tab', tab); render(); });
+    document.getElementById('overview').addEventListener('click', () => { tab = OVERVIEW; store.set('tab', tab); render(); });
     document.getElementById('refresh').addEventListener('click', () => loadData(true));
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') invoke('close_window'); });
+    // The board sits over the games in the main window: × or Esc goes back to them.
+    const closeBoard = () => invoke('set_team_view', { on: false }).catch(() => {});
+    document.getElementById('close').addEventListener('click', closeBoard);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.target.closest?.('input')) closeBoard(); });
+    // Shown again (the page is kept between openings): the lists and their ages are read anew.
+    listen('team-shown', () => loadLists());
     let listTimer = null;
     listen('team-list', () => { clearTimeout(listTimer); listTimer = setTimeout(loadLists, 500); });
     I18N.onChange(render);
     // Crossing the narrow width changes the columns.
     let wasNarrow = narrow();
     window.addEventListener('resize', () => { if (narrow() !== wasNarrow) { wasNarrow = narrow(); render(); } });
+    // Opens on the summary (the old "ranking" tab is gone); an account tab is kept.
     tab = store.get('tab', null);
+    if (typeof tab !== 'number') tab = OVERVIEW;
     loadLists();
     loadData(false);
   </script>

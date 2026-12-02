@@ -20,6 +20,13 @@ const DISCONNECTED: &str = "80010108";
 const DELAY: Duration = Duration::from_secs(20);
 
 static SCHEDULED: AtomicBool = AtomicBool::new(false);
+/// A restart was due but refused (one already happened a few minutes ago).
+static GAVE_UP: AtomicBool = AtomicBool::new(false);
+
+/// Whether the app is about to restart onto a new WebView2 (false when it gave up on that).
+pub fn restarting() -> bool {
+    SCHEDULED.load(Ordering::SeqCst) && !GAVE_UP.load(Ordering::SeqCst)
+}
 
 /// The file that tells the next start how the window was (deleted once read).
 fn marker(app: &AppHandle) -> Option<std::path::PathBuf> {
@@ -41,9 +48,43 @@ pub fn page_failed(app: &AppHandle, error: &str) {
     }
 }
 
-/// Restarts the app in a little while, once (saves the streams, remembers the window).
+/// A restart this soon after the last one didn't help: the error isn't a runtime update (or
+/// the update is broken), and restarting again would loop forever.
+const NOT_AGAIN_WITHIN: Duration = Duration::from_secs(10 * 60);
+
+/// The file holding when the app last restarted for this (ms since 1970, PC clock).
+fn last_restart_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_local_data_dir().ok().map(|d| d.join("runtime-restart-at"))
+}
+
+/// Whether a restart for this happened less than NOT_AGAIN_WITHIN ago.
+fn restarted_recently(app: &AppHandle) -> bool {
+    let Some(at) = last_restart_file(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| t.trim().parse::<i64>().ok())
+    else {
+        return false;
+    };
+    let ago = crate::now_ms() - at;
+    (0..NOT_AGAIN_WITHIN.as_millis() as i64).contains(&ago)
+}
+
+/// Restarts the app in a little while, once (saves the streams, remembers the window). Not
+/// when it already restarted for this a few minutes ago: then every account's log says what
+/// to do instead.
 pub fn restart_soon(app: &AppHandle, why: &str) {
     if SCHEDULED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if restarted_recently(app) {
+        GAVE_UP.store(true, Ordering::SeqCst);
+        println!("[runtime] {why}, but the app already restarted for this a few minutes ago: not again");
+        let state = app.state::<Mutex<crate::AppState>>();
+        let mut state = state.lock().unwrap();
+        for id in state.config.slots.iter().map(|s| s.id).collect::<Vec<_>>() {
+            crate::log_event(&mut state, id, "WebView2 isn't working even after a restart: restart the PC or reinstall the app");
+        }
+        crate::publish(app, &state);
         return;
     }
     println!("[runtime] {why}: restarting in {} s", DELAY.as_secs());
@@ -63,6 +104,9 @@ pub fn restart_soon(app: &AppHandle, why: &str) {
             if let Some(path) = marker(&app) {
                 let _ = std::fs::write(path, if crate::away::in_tray() { "tray" } else { "minimized" });
             }
+        }
+        if let Some(path) = last_restart_file(&app) {
+            let _ = std::fs::write(path, crate::now_ms().to_string());
         }
         crate::applog::closing("restarting after a WebView2 update");
         // The test switch must not make the new start restart again.

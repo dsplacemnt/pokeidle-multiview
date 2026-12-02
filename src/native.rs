@@ -73,12 +73,22 @@ pub fn attach(webview: &tauri::Webview, app: AppHandle) {
         }
 
         let crash_label = label.clone();
+        let crash_app = app.clone();
         let crashes = ProcessFailedEventHandler::create(Box::new(move |sender, args| {
             let (Some(sender), Some(args)) = (sender, args) else { return Ok(()) };
             let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
             args.ProcessFailedKind(&mut kind)?;
             let page_died = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
                 || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE;
+            // A slot's game ("slot-N"): when it can't come back by itself it's shown on its
+            // header, where ⟳ makes a new page (game::page_died, reload_slot).
+            let game_slot = crash_label.strip_prefix("slot-").and_then(|n| n.parse::<u8>().ok());
+            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                // The slot's whole browser: its game and streams are made again (main.rs).
+                eprintln!("[{crash_label}] its browser closed; the page is gone");
+                crate::browser_gone(&crash_app, &crash_label);
+                return Ok(());
+            }
             if !page_died {
                 eprintln!("[{crash_label}] WebView2 process failed (kind {})", kind.0);
                 return Ok(());
@@ -88,6 +98,9 @@ pub fn attach(webview: &tauri::Webview, app: AppHandle) {
                 sender.Reload()?;
             } else {
                 eprintln!("[{crash_label}] page keeps crashing; not reloading again for now");
+                if let Some(id) = game_slot {
+                    crate::game::page_died(&crash_app, id);
+                }
             }
             Ok(())
         }));

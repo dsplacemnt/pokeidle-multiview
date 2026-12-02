@@ -78,7 +78,7 @@ use layout::Rect;
 use compat::{HwndCompat, OwnerCompat};
 
 /// The toolbar across the top of the window (app-wide buttons).
-const BAR_HEIGHT: f64 = 40.0;
+pub(crate) const BAR_HEIGHT: f64 = 40.0;
 /// Each slot's header, on top of its tile: the slot's controls and its stream pills, side by side.
 const HEADER_HEIGHT: f64 = 32.0;
 const GAME_URL: &str = "https://pokeidle.io/";
@@ -95,6 +95,9 @@ const KICK_BACKGROUND_SIZE: (f64, f64) = (480.0, 360.0);
 
 struct AppState {
     config: Config,
+    /// The team board (the Pokéball on the top bar) fills the game area instead of the slots
+    /// (see team.rs). Not saved: the app always starts on the games.
+    team_view: bool,
     config_path: PathBuf,
     data_root: PathBuf,
     hunt_dir: Option<PathBuf>,
@@ -236,6 +239,8 @@ struct StateView {
     focus_panel: bool,
     /// Economy mode: the slots are hidden and the rest screen shows (see `set_economy`).
     economy: bool,
+    /// The team board fills the game area (see team.rs).
+    team_view: bool,
     /// Which accounts are logged in on Twitch and Kick: slot → platform → logged in.
     logins: HashMap<u8, HashMap<Platform, bool>>,
     /// Accounts whose game dropped out (logged in elsewhere, disconnected, no session): slot → text.
@@ -433,6 +438,7 @@ fn state_view(state: &AppState) -> StateView {
         vote: vote_view(state),
         focus_panel: state.config.focus_panel,
         economy: state.config.economy,
+        team_view: state.team_view,
         logins: logins::view(state),
         game_issues: game::issues(state),
         prey_pending: prey::pendings(state),
@@ -450,7 +456,7 @@ fn state_view(state: &AppState) -> StateView {
 }
 
 fn toolbar_hidden(state: &AppState) -> bool {
-    state.config.toolbar_hidden && !state.config.slots.is_empty() && !state.config.economy
+    state.config.toolbar_hidden && !state.config.slots.is_empty() && !state.config.economy && !state.team_view
 }
 
 fn save_and_publish(app: &AppHandle, state: &AppState) {
@@ -624,7 +630,7 @@ fn set_language(app: AppHandle, lang: config::Language) {
         "settings".to_string(),
         "support".to_string(),
         "whatsnew".to_string(),
-        team::WINDOW.to_string(),
+        team::PAGE.to_string(),
     ];
     pages.extend((1..=MAX_SLOTS).map(header_label));
     // The streams-only slots' own page (the other slots hold the game, a remote site).
@@ -643,9 +649,6 @@ fn set_language(app: AppHandle, lang: config::Language) {
     }
     if let Some(w) = app.get_webview_window("support") {
         let _ = w.set_title(support::title(lang));
-    }
-    if let Some(w) = app.get_webview_window(team::WINDOW) {
-        let _ = w.set_title(team::title(lang));
     }
 }
 
@@ -707,14 +710,20 @@ const REST_PAGE: &str = "rest";
 
 fn current_layout(app: &AppHandle) -> tauri::Result<layout::Layout> {
     let mut area = game_area(app)?;
-    let config = app.state::<Mutex<AppState>>().lock().unwrap().config.clone();
+    let (config, team_view) = {
+        let state = app.state::<Mutex<AppState>>();
+        let state = state.lock().unwrap();
+        (state.config.clone(), state.team_view)
+    };
     // Single focus: the slot leaves room for the stats panel at the right, right next to it
     // (no gap), so the header's accent line runs straight into the panel's accent border.
     if focus_panel_on(&config) {
         area.w = (area.w - FOCUS_PANEL_W).max(0.0);
     }
-    // Economy mode: no tiles at all, so every slot is hidden (and keeps running).
-    let ids: Vec<u8> = if config.economy { Vec::new() } else { config.slots.iter().map(|s| s.id).collect() };
+    // Economy mode or the team board: no tiles at all, so every slot is hidden (and keeps
+    // running).
+    let ids: Vec<u8> =
+        if config.economy || team_view { Vec::new() } else { config.slots.iter().map(|s| s.id).collect() };
     Ok(layout::compute(area, &ids, config.focus))
 }
 
@@ -765,7 +774,11 @@ fn layout_plan(app: &AppHandle) -> tauri::Result<Vec<(String, Placement)>> {
         },
     ));
     // The stats panel of a fullscreen slot, at the right of the game area.
-    let panel_on = focus_panel_on(&app.state::<Mutex<AppState>>().lock().unwrap().config);
+    let (panel_on, economy, team_view) = {
+        let state = app.state::<Mutex<AppState>>();
+        let state = state.lock().unwrap();
+        (focus_panel_on(&state.config) && !state.team_view, state.config.economy, state.team_view)
+    };
     plan.push((
         FOCUS_PANEL.to_string(),
         if panel_on {
@@ -775,8 +788,9 @@ fn layout_plan(app: &AppHandle) -> tauri::Result<Vec<(String, Placement)>> {
             Placement::Hide(None)
         },
     ));
-    let economy = app.state::<Mutex<AppState>>().lock().unwrap().config.economy;
-    plan.push((REST_PAGE.to_string(), if economy { Placement::Show(area) } else { Placement::Hide(None) }));
+    // Economy mode's rest screen, or the team board over it (closing the board goes back to it).
+    plan.push((REST_PAGE.to_string(), if economy && !team_view { Placement::Show(area) } else { Placement::Hide(None) }));
+    plan.push((team::PAGE.to_string(), if team_view { Placement::Show(area) } else { Placement::Hide(None) }));
     let (panels, ids, light_kick) = {
         let state = app.state::<Mutex<AppState>>();
         let state = state.lock().unwrap();
@@ -1044,6 +1058,11 @@ fn create_slot_webview(app: &AppHandle, slot: &SlotConfig) -> tauri::Result<()> 
     // listing the account's streams. It runs in the slot's session too, so the slot keeps a
     // page whose cookies say whether the account is logged in (logins.rs).
     let streams_only = slot.streams_only;
+    if !streams_only {
+        // Watched from now: a game that never says anything (it didn't open, or its browser
+        // died at once) shows as stopped, and ⟳ makes it again.
+        game::expect(&mut app.state::<Mutex<AppState>>().lock().unwrap(), id);
+    }
     let url = if streams_only {
         WebviewUrl::App(format!("streams.html?id={id}").into())
     } else {
@@ -1062,6 +1081,10 @@ fn create_slot_webview(app: &AppHandle, slot: &SlotConfig) -> tauri::Result<()> 
             }
         })
         .on_document_title_changed(move |_, title| {
+            // Any report is a sign of life (see game::seen).
+            if !streams_only && title.starts_with("[multiview-") {
+                game::seen(&title_app, id);
+            }
             if let Some(keys) = title.strip_prefix("[multiview-key] ") {
                 shortcut_from_page(&title_app, keys);
             } else if let Some(json) = title.strip_prefix("[multiview-game] ") {
@@ -1707,6 +1730,140 @@ fn restore_panels(app: &AppHandle, slots: &[SlotConfig]) {
     });
 }
 
+/// A slot's browser that closed: the pages it took with it, and when it closed lately.
+#[derive(Default)]
+struct BrowserGone {
+    pending: Vec<String>,
+    closed: Vec<std::time::Instant>,
+}
+static BROWSER_GONE: Mutex<Option<HashMap<u8, BrowserGone>>> = Mutex::new(None);
+/// More closes than this within BROWSER_WINDOW and the slot is left as it is.
+const BROWSER_REOPENS: usize = 3;
+const BROWSER_WINDOW: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// A page whose browser process closed (WebView2 ProcessFailed, BROWSER_PROCESS_EXITED; called
+/// on the UI thread). Each slot has its own browser, so the game and every stream of that slot
+/// are gone together, and nothing could tell: they never answer the health checks again. They
+/// are opened again in a new browser once the burst of events (one per page) is over: the game
+/// as it was, each stream on its channel at its place among the pills. A browser that keeps
+/// closing is left alone: the game shows as stopped (⟳ opens it again).
+pub(crate) fn browser_gone(app: &AppHandle, label: &str) {
+    let Some(id) = label.strip_prefix("slot-").and_then(|r| r.split('-').next()).and_then(|n| n.parse::<u8>().ok()) else {
+        return;
+    };
+    let allowed = {
+        let mut all = BROWSER_GONE.lock().unwrap();
+        let gone = all.get_or_insert_with(HashMap::new).entry(id).or_default();
+        let first = gone.pending.is_empty();
+        gone.pending.push(label.to_string());
+        if !first {
+            return;
+        }
+        let now = std::time::Instant::now();
+        gone.closed.retain(|t| now.duration_since(*t) < BROWSER_WINDOW);
+        gone.closed.push(now);
+        gone.closed.len() <= BROWSER_REOPENS
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let pages = BROWSER_GONE.lock().unwrap().as_mut().and_then(|m| m.get_mut(&id)).map(|g| std::mem::take(&mut g.pending)).unwrap_or_default();
+        let game_label = slot_label(id);
+        if !allowed {
+            eprintln!("[slot] slot {id}: its browser keeps closing; not opening its pages again for now");
+            {
+                let state = app.state::<Mutex<AppState>>();
+                let mut state = state.lock().unwrap();
+                log_event(&mut state, id, "This account's browser keeps closing: use ⟳ to open its game again");
+            }
+            if pages.contains(&game_label) {
+                game::page_died(&app, id);
+            }
+            return;
+        }
+        println!("[slot] slot {id}: its browser closed; opening its {} page(s) again", pages.len());
+        {
+            let state = app.state::<Mutex<AppState>>();
+            let mut state = state.lock().unwrap();
+            log_event(&mut state, id, "This account's browser closed: its game and streams were opened again");
+        }
+        for label in pages {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let main = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                reopen_page(&main, id, &label);
+                let _ = tx.send(());
+            });
+            let _ = rx.recv();
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        let main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Err(e) = apply_layout(&main) {
+                eprintln!("[layout] {e}");
+            }
+            remember_panels_known(&main);
+            let state = main.state::<Mutex<AppState>>();
+            publish(&main, &state.lock().unwrap());
+        });
+    });
+}
+
+/// One page of a slot whose browser closed, made again (main thread).
+fn reopen_page(app: &AppHandle, id: u8, label: &str) {
+    if label == slot_label(id) {
+        let Some(slot) = app.state::<Mutex<AppState>>().lock().unwrap().config.slots.iter().find(|s| s.id == id).cloned() else {
+            return;
+        };
+        if let Some(old) = app.get_webview(label) {
+            let _ = old.close();
+        }
+        if let Err(e) = create_slot_webview(app, &slot) {
+            eprintln!("[slot] slot {id}: could not open the game again: {e}");
+            game::page_died(app, id);
+        }
+        return;
+    }
+    // A stream: the same channel (or the platform's start page), back at its place.
+    let Some((index, page, front)) = ({
+        let state = app.state::<Mutex<AppState>>();
+        let state = state.lock().unwrap();
+        state.panels.get(&id).and_then(|p| {
+            let index = p.pages.iter().position(|pg| pg.label == label)?;
+            Some((index, p.pages[index].clone(), p.front.as_deref() == Some(label)))
+        })
+    }) else {
+        return; // closed meanwhile
+    };
+    if let Some(old) = app.get_webview(label) {
+        let _ = old.close();
+    }
+    let url = match &page.login {
+        Some(login) => channels::Channel { platform: page.platform, login: login.clone() }.url_for(false),
+        None => page.platform.start_url().to_string(),
+    };
+    let created = create_page(app, id, page.platform, &url, true);
+    let state = app.state::<Mutex<AppState>>();
+    let mut state = state.lock().unwrap();
+    state.health.remove(label);
+    let panels = state.panels.entry(id).or_default();
+    panels.forget(label);
+    match created {
+        Ok(new) => {
+            // create_page put it last: back where the old one was.
+            if let Some(at) = panels.pages.iter().position(|p| p.label == new) {
+                let moved = panels.pages.remove(at);
+                panels.pages.insert(index.min(panels.pages.len()), moved);
+            }
+            if front {
+                panels.front = Some(new);
+            }
+            println!("[panel] slot {id}: reopened {url}");
+        }
+        Err(e) => eprintln!("[panel] slot {id}: could not reopen {url}: {e}"),
+    }
+}
+
 /// Closes pages for good (stops their streams). `labels` = None closes all of the slot's.
 fn stop_pages_inner(app: &AppHandle, id: u8, labels: Option<&[String]>) -> tauri::Result<()> {
     let closing: Vec<String> = {
@@ -1763,8 +1920,11 @@ async fn add_slot(app: AppHandle, mode: Option<SlotMode>) -> Result<u8, String> 
         // The new account shows (it's the one the player wants to set up).
         state.config.focus = Some(id);
         state.config.economy = false;
+        state.team_view = false;
         slot
     };
+    // Nor the Pokémon list of the account that was in it.
+    team::forget_list(&app, slot.id);
     // Couldn't open: the slot is taken back out rather than left in the list without a page.
     let created = create_slot_webview(&app, &slot).and_then(|_| create_slot_header(&app, slot.id));
     if let Err(e) = created {
@@ -1792,10 +1952,11 @@ async fn add_slot(app: AppHandle, mode: Option<SlotMode>) -> Result<u8, String> 
 /// game closes here; see streams_only.rs). Async: it may recreate the slot's page (see add_slot).
 #[tauri::command]
 async fn set_slot_mode(app: AppHandle, id: u8, mode: SlotMode) -> Result<AutomationView, String> {
-    let (slot, game_changed) = {
+    let (slot, game_changed, previous) = {
         let state = app.state::<Mutex<AppState>>();
         let mut state = state.lock().unwrap();
         let slot = state.config.slots.iter_mut().find(|s| s.id == id).ok_or("No such slot")?;
+        let previous = slot.clone();
         let before = slot.mode();
         if before == mode {
             drop(state);
@@ -1819,7 +1980,7 @@ async fn set_slot_mode(app: AppHandle, id: u8, mode: SlotMode) -> Result<Automat
         if let Err(e) = state.config.save(&state.config_path) {
             eprintln!("[config] could not save: {e}");
         }
-        (state.config.slots.iter().find(|s| s.id == id).cloned().ok_or("No such slot")?, game_changed)
+        (state.config.slots.iter().find(|s| s.id == id).cloned().ok_or("No such slot")?, game_changed, previous)
     };
     if mode == SlotMode::Game {
         // Every stream, chest visit and login page of this slot stops.
@@ -1830,7 +1991,38 @@ async fn set_slot_mode(app: AppHandle, id: u8, mode: SlotMode) -> Result<Automat
         if let Some(old) = app.get_webview(&slot_label(id)) {
             old.close().map_err(|e| e.to_string())?;
         }
-        create_slot_webview(&app, &slot).map_err(|e| e.to_string())?;
+        if let Err(e) = create_slot_webview(&app, &slot) {
+            // The new page couldn't open: the slot goes back to what it was, with its old page,
+            // rather than staying in the new mode with no page at all.
+            eprintln!("[slot-mode] slot {id}: could not open the new page: {e}; back to {:?}", previous.mode());
+            {
+                let state = app.state::<Mutex<AppState>>();
+                let mut state = state.lock().unwrap();
+                if let Some(s) = state.config.slots.iter_mut().find(|s| s.id == id) {
+                    *s = previous.clone();
+                }
+                log_event(&mut state, id, "Couldn't change what this slot runs: it was left as before");
+                if let Err(e) = state.config.save(&state.config_path) {
+                    eprintln!("[config] could not save: {e}");
+                }
+            }
+            if let Some(half) = app.get_webview(&slot_label(id)) {
+                let _ = half.close();
+            }
+            let restored = create_slot_webview(&app, &previous);
+            if let Err(e2) = &restored {
+                eprintln!("[slot-mode] slot {id}: could not open the old page again either: {e2}");
+            }
+            let _ = apply_layout(&app);
+            let state = app.state::<Mutex<AppState>>();
+            save_and_publish(&app, &state.lock().unwrap());
+            drop(state);
+            // Fixed texts: Settings translates them (ui/i18n.js); the details are in app.log.
+            return Err(match restored {
+                Ok(()) => "Couldn't change what this slot runs: it was left as before".to_string(),
+                Err(_) => "Couldn't change what this slot runs. Use ⟳ on the slot to open its game again".to_string(),
+            });
+        }
     }
     if slot.runs_streams() {
         // Streams back: the manager opens them now rather than at its next round.
@@ -1882,6 +2074,7 @@ async fn close_slot(app: AppHandle, id: u8) -> Result<(), String> {
         forget_slot(&mut state, id);
         state.panels.remove(&id).map(|p| p.pages).unwrap_or_default()
     };
+    team::forget_list(&app, id);
     for label in pages.into_iter().map(|p| p.label).chain([slot_label(id), header_label(id)]) {
         if let Some(webview) = app.get_webview(&label) {
             if let Err(e) = webview.close() {
@@ -1971,17 +2164,36 @@ async fn stop_all_pages(app: AppHandle, id: u8) -> Result<(), String> {
     Ok(())
 }
 
+/// ⟳ / "Reload": reloads the slot's game. A game that stopped answering (crashed for good, its
+/// browser closed, or it never opened) gets a new page instead, as a reload can't reach it.
+/// Async: it may create a webview (see add_slot).
 #[tauri::command]
-fn reload_slot(app: AppHandle, id: u8) -> Result<(), String> {
-    let webview = app.get_webview(&slot_label(id)).ok_or("No such slot")?;
-    // The new page reports its connection again.
-    {
+async fn reload_slot(app: AppHandle, id: u8) -> Result<(), String> {
+    let (slot, stopped) = {
         let state = app.state::<Mutex<AppState>>();
         let mut state = state.lock().unwrap();
+        let slot = state.config.slots.iter().find(|s| s.id == id).cloned().ok_or("No such slot")?;
+        let stopped = game::stopped(&state, id);
+        // The new page reports its connection again.
         game::forget(&mut state, id);
         publish(&app, &state);
+        (slot, stopped)
+    };
+    let webview = app.get_webview(&slot_label(id));
+    if let (Some(webview), false) = (&webview, stopped) {
+        if webview.reload().is_ok() {
+            return Ok(());
+        }
     }
-    webview.reload().map_err(|e| e.to_string())
+    println!("[slot] slot {id}: the game stopped answering, opening a new page");
+    if let Some(old) = webview {
+        let _ = old.close();
+    }
+    create_slot_webview(&app, &slot).map_err(|e| e.to_string())?;
+    apply_layout(&app).map_err(|e| e.to_string())?;
+    let state = app.state::<Mutex<AppState>>();
+    publish(&app, &state.lock().unwrap());
+    Ok(())
 }
 
 /// Puts slot `id` on screen, filling the whole game area (the other slots hide, keep running
@@ -1994,9 +2206,11 @@ fn show_slot(app: &AppHandle, id: u8) {
         if !state.config.slots.iter().any(|s| s.id == id) {
             return;
         }
-        if state.config.focus == Some(id) && !state.config.economy {
+        if state.config.focus == Some(id) && !state.config.economy && !state.team_view {
             return;
         }
+        // The team board closes: the account the player picked shows.
+        state.team_view = false;
         if state.config.economy {
             state.config.economy = false;
             println!("[economy] off: slot {id} shows");
@@ -2043,7 +2257,9 @@ fn set_economy_mode(app: &AppHandle, on: bool) {
     {
         let state = app.state::<Mutex<AppState>>();
         let mut state = state.lock().unwrap();
-        if state.config.economy == on {
+        // ECO on the team board: the board closes either way (to the rest screen or the game).
+        let board = std::mem::replace(&mut state.team_view, false);
+        if state.config.economy == on && !board {
             return;
         }
         state.config.economy = on;
@@ -2244,8 +2460,10 @@ async fn open_settings(app: AppHandle) -> Result<(), String> {
         .map_err(|e| {
             let e = e.to_string();
             runtime::page_failed(&app, &e);
-            if e.contains("80010108") {
+            if e.contains("80010108") && runtime::restarting() {
                 "WebView2 was updated: the app restarts in a few seconds".to_string()
+            } else if e.contains("80010108") {
+                "WebView2 isn't working even after a restart: restart the PC or reinstall the app".to_string()
             } else {
                 e
             }
@@ -3946,9 +4164,12 @@ fn main() {
                 discord_sent: discord::Sent::default(),
                 prey: HashMap::new(),
                 checks_down: HashMap::new(),
+                team_view: false,
             }));
             // Games out of sight fall asleep (and wake when they show).
             sleeping::start(&handle);
+            // Game connections down for a while and game pages gone silent.
+            game::start(&handle);
 
             // Hidden until the games have loaded (splash.rs shows it); the splash window is
             // on screen meanwhile.
@@ -4119,7 +4340,8 @@ fn main() {
             shortcuts::reset_shortcuts,
             whatsnew::get_whats_new,
             whatsnew::open_whats_new,
-            team::open_team,
+            team::set_team_view,
+            team::get_team_sprites,
             team::get_team_lists,
             team::get_game_data,
             support::open_github,

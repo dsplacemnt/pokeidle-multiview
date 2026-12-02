@@ -18,6 +18,14 @@ use tauri::{AppHandle, Manager};
 const CLOSED_ELSEWHERE: u16 = 4001;
 /// A connection that stays down this long (the game reconnects by itself after short drops).
 const DOWN_FOR: i64 = 60_000;
+/// A game page that says nothing for this long has stopped: it crashed, froze or its browser
+/// closed (game-watch.js says it's alive every minute; a hidden page's timers may run late).
+const SILENT_FOR: i64 = 5 * 60_000;
+const STOPPED: &str = "The game stopped responding";
+const BACK: &str = "Game connected again";
+
+/// The issue each slot was last said to have (for the activity log: only changes go there).
+static SAID: Mutex<Option<HashMap<u8, &'static str>>> = Mutex::new(None);
 
 /// The last report of a slot's game page.
 #[derive(Deserialize, Clone, Copy, Default, Debug)]
@@ -31,11 +39,18 @@ pub struct GameConn {
     /// When this report came (PC clock, ms).
     #[serde(skip)]
     pub at: i64,
+    /// When the page last said anything at all (PC clock, ms; 0 = not watched).
+    #[serde(skip)]
+    pub seen: i64,
 }
 
 /// What is wrong with an account's game, if anything. The texts are English keys that the
 /// pages translate (ui/i18n.js).
 pub fn issue(conn: &GameConn, now: i64) -> Option<&'static str> {
+    // A silent page's last report no longer says anything.
+    if conn.seen > 0 && now - conn.seen >= SILENT_FOR {
+        return Some(STOPPED);
+    }
     if conn.session == Some(false) {
         return Some("Not logged in to the game");
     }
@@ -64,9 +79,9 @@ pub fn issues(state: &crate::AppState) -> HashMap<u8, String> {
 pub fn conn_reported(app: &AppHandle, id: u8, json: &str) {
     let Ok(mut conn) = serde_json::from_str::<GameConn>(json) else { return };
     conn.at = crate::now_ms();
+    conn.seen = conn.at;
     let state = app.state::<Mutex<crate::AppState>>();
     let mut state = state.lock().unwrap();
-    let before = state.game_conn.get(&id).and_then(|c| issue(c, conn.at + DOWN_FOR));
     // A closed socket that was already closed keeps its first time (the 60 s count from then).
     if let Some(old) = state.game_conn.get(&id) {
         if old.open == Some(false) && conn.open == Some(false) {
@@ -74,30 +89,102 @@ pub fn conn_reported(app: &AppHandle, id: u8, json: &str) {
         }
     }
     state.game_conn.insert(id, conn);
-    let after = issue(&conn, conn.at + DOWN_FOR);
-    if before != after {
-        let text = after.unwrap_or("Game connected again");
-        println!("[game] slot {id}: {text}");
-        crate::log_event(&mut state, id, text);
-    }
-    crate::discord::check_games(&mut state);
+    refresh(&mut state);
     crate::publish(app, &state);
-    if conn.open == Some(false) && conn.code != Some(CLOSED_ELSEWHERE) {
-        // Shown once it has been down long enough, unless it reconnects first.
-        let app = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(DOWN_FOR as u64 + 1_000));
-            let state = app.state::<Mutex<crate::AppState>>();
-            let mut state = state.lock().unwrap();
-            crate::discord::check_games(&mut state);
-            crate::publish(&app, &state);
-        });
+}
+
+/// Any report from slot `id`'s game page: it's alive. Called on the UI thread, before the
+/// report itself is handled.
+pub fn seen(app: &AppHandle, id: u8) {
+    let state = app.state::<Mutex<crate::AppState>>();
+    let mut state = state.lock().unwrap();
+    let conn = state.game_conn.entry(id).or_default();
+    let was_silent = issue(conn, crate::now_ms()) == Some(STOPPED);
+    conn.seen = crate::now_ms();
+    if was_silent && refresh(&mut state) {
+        crate::publish(app, &state);
     }
 }
 
-/// A game page was reloaded or closed: its old report no longer says anything.
+/// A game page was just created: it has to say something within SILENT_FOR (one that never
+/// loads, or whose browser died at once, is shown as stopped).
+pub fn expect(state: &mut crate::AppState, id: u8) {
+    forget(state, id);
+    state.game_conn.insert(id, GameConn { seen: crate::now_ms(), ..Default::default() });
+}
+
+/// Slot `id`'s game page died for good (its browser process closed, or it kept crashing and
+/// isn't reloaded any more): shown as stopped now, without waiting for the silence.
+pub fn page_died(app: &AppHandle, id: u8) {
+    let app = app.clone();
+    // Off the UI thread (WebView2 events arrive there).
+    std::thread::spawn(move || {
+        let state = app.state::<Mutex<crate::AppState>>();
+        let mut state = state.lock().unwrap();
+        state.game_conn.entry(id).or_default().seen = 1;
+        refresh(&mut state);
+        crate::publish(&app, &state);
+    });
+}
+
+/// Whether slot `id`'s game page has stopped (silent or dead): ⟳ then makes a new page, as a
+/// reload can't reach a page whose browser is gone.
+pub fn stopped(state: &crate::AppState, id: u8) -> bool {
+    state.game_conn.get(&id).and_then(|c| issue(c, crate::now_ms())) == Some(STOPPED)
+}
+
+/// Writes the accounts whose game issue changed to their activity log and tells Discord.
+/// Returns whether anything changed (the caller publishes).
+fn refresh(state: &mut crate::AppState) -> bool {
+    let now = crate::now_ms();
+    let current: HashMap<u8, &'static str> =
+        state.game_conn.iter().filter_map(|(id, c)| issue(c, now).map(|text| (*id, text))).collect();
+    let changes: Vec<(u8, &'static str)> = {
+        let mut said = SAID.lock().unwrap();
+        let said = said.get_or_insert_with(HashMap::new);
+        let mut changes = Vec::new();
+        for (id, text) in &current {
+            if said.get(id) != Some(text) {
+                changes.push((*id, *text));
+            }
+        }
+        for id in said.keys() {
+            if !current.contains_key(id) {
+                changes.push((*id, BACK));
+            }
+        }
+        *said = current;
+        changes
+    };
+    for (id, text) in &changes {
+        println!("[game] slot {id}: {text}");
+        crate::log_event(state, *id, *text);
+    }
+    crate::discord::check_games(state);
+    !changes.is_empty()
+}
+
+/// Every 10 s: connections down long enough and pages gone silent show up without waiting for
+/// a report that won't come.
+pub fn start(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(10));
+        let state = app.state::<Mutex<crate::AppState>>();
+        let mut state = state.lock().unwrap();
+        if refresh(&mut state) {
+            crate::publish(&app, &state);
+        }
+    });
+}
+
+/// A game page was reloaded or closed: its old report no longer says anything (nor is a
+/// change from it written to the log).
 pub fn forget(state: &mut crate::AppState, id: u8) {
     state.game_conn.remove(&id);
+    if let Some(said) = SAID.lock().unwrap().as_mut() {
+        said.remove(&id);
+    }
 }
 
 /// "[multiview-sprite] {"look":…,"src":…,"x":…,"y":…,"w":…,"h":…}": where a Pokémon's first
@@ -125,10 +212,16 @@ pub fn sprite_reported(app: &AppHandle, json: &str) {
     let trim = r.trim.filter(|t| {
         t[2] > 0 && t[3] > 0 && t[0] >= r.x && t[1] >= r.y && t[0] + t[2] <= r.x + r.w && t[1] + t[3] <= r.y + r.h
     });
+    let sprite = serde_json::json!({ "src": r.src, "x": r.x, "y": r.y, "w": r.w, "h": r.h, "trim": trim });
     let state = app.state::<Mutex<crate::AppState>>();
     let mut state = state.lock().unwrap();
-    state.sprites.insert(r.look, serde_json::json!({ "src": r.src, "x": r.x, "y": r.y, "w": r.w, "h": r.h, "trim": trim }));
+    let changed = state.sprites.get(&r.look) != Some(&sprite);
+    state.sprites.insert(r.look, sprite);
     crate::publish(app, &state);
+    // A new one is kept on disk too: the team board shows icons for lists whose game isn't open.
+    if changed {
+        crate::team::sprites_changed(app, state.sprites.clone());
+    }
 }
 
 /// "[multiview-mons] i/n …": piece i of n of `{"activeId":…,"mons":[…],"collection":[…]}`, the
@@ -195,7 +288,18 @@ mod tests {
     use super::*;
 
     fn conn(open: Option<bool>, code: Option<u16>, session: Option<bool>, at: i64) -> GameConn {
-        GameConn { open, code, session, at }
+        GameConn { open, code, session, at, seen: 0 }
+    }
+
+    #[test]
+    fn a_silent_page_has_stopped() {
+        let mut c = conn(Some(true), None, Some(true), 0);
+        c.seen = 1_000;
+        assert_eq!(issue(&c, 1_000 + 4 * 60_000), None);
+        assert_eq!(issue(&c, 1_000 + SILENT_FOR), Some(STOPPED));
+        // Not watched (seen 0): never silent.
+        c.seen = 0;
+        assert_eq!(issue(&c, 10 * SILENT_FOR), None);
     }
 
     #[test]

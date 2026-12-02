@@ -86,6 +86,8 @@
     /* Team analysis: a Pokéball line icon, the size and look of ⚙ beside it. */
     #team { display: inline-flex; align-items: center; justify-content: center; position: relative; }
     #team svg { width: 16px; height: 16px; display: block; }
+    /* The team board is on screen (like an account chip that's showing). */
+    #team.on { color: var(--accent); background: var(--chip-active); box-shadow: inset 0 0 0 1px var(--accent); }
     /* New feature: the Pokéball glows gold (a slow pulse) until it's opened once. */
     #team.is-new { color: var(--accent); animation: team-glow 2.2s ease-in-out infinite; }
     #team.is-new svg { animation: team-glow-icon 2.2s ease-in-out infinite; }
@@ -197,13 +199,16 @@
     function render(state) {
       latest = state;
       const eco = document.getElementById('eco');
-      eco.classList.toggle('on', !!state.economy);
+      // ECO lights only for its own screen, not while the team board covers it.
+      eco.classList.toggle('on', !!state.economy && !state.team_view);
+      teamBtn.classList.toggle('on', !!state.team_view);
+      teamTitle();
       const ecoKeys = Shortcuts.keys('economy');
       eco.title = (state.economy
         ? t('Economy mode is on: the accounts keep running hidden. Click to show them again')
         : t('Economy mode: hides every account (they keep running) to save CPU, and shows a light screen with what needs you')) + (ecoKeys ? ` (${ecoKeys})` : '');
       slots.replaceChildren(...state.slots.map((slot) => {
-        const focused = state.focus === slot.id && !state.economy;
+        const focused = state.focus === slot.id && !state.economy && !state.team_view;
         const b = document.createElement('button');
         const keys = Shortcuts.keys(`focus${slot.id}`);
         b.title = `${focused ? t('On screen now') : t('Show {name}', { name: slotName(slot) })}${keys ? ` (${keys})` : ''}`;
@@ -332,19 +337,22 @@
     const teamBtn = document.getElementById('team');
     let teamSeen = false;
     try { teamSeen = localStorage.getItem('team-seen') === '1'; } catch {}
-    const teamTitle = () => {
+    function teamTitle() {
       teamBtn.classList.toggle('is-new', !teamSeen);
-      teamBtn.title = t('Team analysis: which Pokémon are worth leveling') + (teamSeen ? '' : ` — ${t('New!')}`);
-    };
+      teamBtn.title = latest?.team_view
+        ? t('Close the team analysis and go back to the game')
+        : t('Team analysis: which Pokémon are worth leveling') + (teamSeen ? '' : ` — ${t('New!')}`);
+    }
     teamTitle();
     I18N.onChange(teamTitle);
+    // The board fills the game area; the same button closes it.
     teamBtn.addEventListener('click', () => {
       if (!teamSeen) {
         teamSeen = true;
         try { localStorage.setItem('team-seen', '1'); } catch {}
         teamTitle();
       }
-      invoke('open_team').catch(showError);
+      invoke('set_team_view', { on: !latest?.team_view }).catch(showError);
     });
     document.getElementById('support').addEventListener('click', () => invoke('open_support').catch(showError));
     document.getElementById('hide').addEventListener('click', () => invoke('set_toolbar_hidden', { hidden: true }).catch(showError));

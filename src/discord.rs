@@ -235,6 +235,7 @@ fn game_text(lang: Language, en: &str) -> String {
             "Cuenta iniciada en otro lugar: este juego se desconectó",
         ),
         "The game lost its connection" => tr(lang, en, "O jogo perdeu a conexão", "El juego perdió la conexión"),
+        "The game stopped responding" => tr(lang, en, "O jogo parou de responder", "El juego dejó de responder"),
         other => other.to_string(),
     }
 }

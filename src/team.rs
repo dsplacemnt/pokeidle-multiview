@@ -1,21 +1,19 @@
-//! Team analysis window (the Pokéball button left of ⚙): every account's Pokémon list, as the
-//! game pages last reported it (game::mons_reported keeps it in `pokemon/slot-N.json`), ranked
-//! with the game's own formulas (ui/team-analysis.js). The game's public data those formulas
-//! need (species, move sheets, Megas, branching evolutions) is downloaded from pokeidle.io and
-//! kept in `gamedata/`, refreshed once a day; it's handed to the page as text and only ever
-//! parsed there, never run.
+//! Team board (the Pokéball button left of ⚙), in the main window over the game area: every
+//! account's Pokémon list, as the game pages last reported it (game::mons_reported keeps it in
+//! `pokemon/slot-N.json`), weighed with the game's own formulas (ui/team-analysis.js). The
+//! game's public data those formulas need (species, move sheets, Megas, branching evolutions)
+//! is downloaded from pokeidle.io and kept in `gamedata/`, refreshed once a day; it's handed to
+//! the page as text and only ever parsed there, never run.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
+use tauri::{AppHandle, Emitter, Manager};
 
-#[cfg(not(windows))]
-use crate::compat::{HwndCompat, OwnerCompat};
-
-pub const WINDOW: &str = "team";
+/// The team board's page in the main window (over the game area, like economy mode's screen).
+pub const PAGE: &str = "team";
 
 /// The game's public files the analysis reads.
 const GAME_FILES: [&str; 7] = [
@@ -30,37 +28,40 @@ const GAME_FILES: [&str; 7] = [
 const REFRESH_AFTER: Duration = Duration::from_secs(24 * 3600);
 const MAX_FILE: u64 = 32 * 1024 * 1024;
 
-pub fn title(lang: crate::config::Language) -> &'static str {
-    lang.pick("Team analysis — PokeIdle Multiview", "Análise do time — PokeIdle Multiview", "Análisis del equipo — PokeIdle Multiview")
-}
-
-/// Opens (or brings back) the window.
+/// The Pokéball on the top bar (and the board's own ×/Esc): the team board fills the game area
+/// in the main window, or goes away. The slots hide meanwhile (and their games fall asleep, see
+/// sleeping.rs); an account chip, ECO or + SLOT also close it. Its page is made the first time
+/// and kept (hidden) after, so it opens at once and keeps its tab and filters.
+/// Async: it may create a webview (see main.rs add_slot).
 #[tauri::command]
-pub async fn open_team(app: AppHandle) -> Result<(), String> {
-    if let Some(existing) = app.get_webview_window(WINDOW) {
-        let _ = existing.unminimize();
-        return existing.set_focus().map_err(|e| e.to_string());
-    }
-    let main = app.get_window("main").ok_or("No window")?;
-    let (w, h) = (1080.0, 720.0);
-    let lang = app.state::<Mutex<crate::AppState>>().lock().unwrap().config.language;
-    let builder = tauri::WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("team.html".into()))
-        .title(title(lang))
-        .inner_size(w, h)
-        .min_inner_size(900.0, 520.0);
-    let builder = match crate::centered_over(&main, w, h) {
-        Some((x, y)) => builder.position(x, y),
-        None => builder.center(),
-    };
-    let builder = match crate::local_args() {
-        Some(args) => builder.additional_browser_args(args),
-        None => builder,
-    };
-    builder
-        .minimizable(false)
-        .owner_raw(main.hwnd().map_err(|e| e.to_string())?)
-        .build()
+pub async fn set_team_view(app: AppHandle, on: bool) -> Result<(), String> {
+    if on && app.get_webview(PAGE).is_none() {
+        let main = app.get_window("main").ok_or("No window")?;
+        main.add_child(
+            crate::local_page(PAGE, "team.html".into()),
+            tauri::LogicalPosition::new(0.0, crate::BAR_HEIGHT),
+            tauri::LogicalSize::new(1.0, 1.0),
+        )
+        .map_err(|e| e.to_string())?
+        .hide()
         .map_err(|e| e.to_string())?;
+    }
+    {
+        let state = app.state::<Mutex<crate::AppState>>();
+        let mut state = state.lock().unwrap();
+        if state.team_view == on {
+            return Ok(());
+        }
+        state.team_view = on;
+        println!("[team] board {}", if on { "shown" } else { "closed" });
+    }
+    crate::apply_layout(&app).map_err(|e| e.to_string())?;
+    // Shown again: its lists and the "2 min ago" times are read anew.
+    if on {
+        let _ = app.emit_to(PAGE, "team-shown", ());
+    }
+    let state = app.state::<Mutex<crate::AppState>>();
+    crate::publish(&app, &state.lock().unwrap());
     Ok(())
 }
 
@@ -175,7 +176,68 @@ fn download(rel: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Slot `id` closed (or its number is taken by a new account): its saved list goes, so the
+/// next account in that slot never shows the old one's Pokémon. A slot that only changes mode
+/// keeps it (same account).
+pub fn forget_list(app: &AppHandle, id: u8) {
+    let Some(path) = data_dir(app).map(|d| d.join("pokemon").join(format!("slot-{id}.json"))) else { return };
+    match std::fs::remove_file(&path) {
+        Ok(()) => list_saved(app, id),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => println!("[team] couldn't delete {}: {e}", path.display()),
+    }
+}
+
+/// The Pokémon sprites (look → where it is on the game's sprite sheet, see game.rs), saved so
+/// the board has icons even for a list whose game isn't open now.
+fn sprites_file(app: &AppHandle) -> Option<PathBuf> {
+    data_dir(app).map(|d| d.join("pokemon").join("sprites.json"))
+}
+
+fn saved_sprites(app: &AppHandle) -> serde_json::Map<String, serde_json::Value> {
+    sprites_file(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// The sprites for the board's icons: the saved ones, with what the game pages reported since
+/// the app started on top.
+#[tauri::command]
+pub async fn get_team_sprites(app: AppHandle) -> serde_json::Map<String, serde_json::Value> {
+    let mut all = {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || saved_sprites(&app)).await.unwrap_or_default()
+    };
+    let state = app.state::<Mutex<crate::AppState>>();
+    for (look, sprite) in &state.lock().unwrap().sprites {
+        all.insert(look.to_string(), sprite.clone());
+    }
+    all
+}
+
+/// A game page reported a sprite that's new (game::sprite_reported): saved with the others, and
+/// the board picks it up. Off the UI thread.
+pub fn sprites_changed(app: &AppHandle, sprites: std::collections::HashMap<u32, serde_json::Value>) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let Some(path) = sprites_file(&app) else { return };
+        let mut all = saved_sprites(&app);
+        for (look, sprite) in sprites {
+            all.insert(look.to_string(), sprite);
+        }
+        let written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|_| std::fs::write(&path, serde_json::Value::Object(all).to_string()));
+        if let Err(e) = written {
+            println!("[team] couldn't save {}: {e}", path.display());
+        }
+        let _ = app.emit_to(PAGE, "team-sprites", ());
+    });
+}
+
 /// A slot's list was just saved: the open window reloads it.
 pub fn list_saved(app: &AppHandle, id: u8) {
-    let _ = app.emit_to(WINDOW, "team-list", id);
+    let _ = app.emit_to(PAGE, "team-list", id);
 }

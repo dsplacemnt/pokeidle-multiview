@@ -213,6 +213,8 @@
     monsTimer = setTimeout(() => {
       monsTimer = null;
       if (!mons.size) return;
+      // Each look in the list gets its sprite (once per page), for the team board's icons.
+      for (const p of mons.values()) sprite(p && p.shiny && p.lookShiny ? p.lookShiny : p && p.looktype);
       const text = JSON.stringify({ activeId, mons: [...mons.values()], collection, welcomeKeys });
       if (text === monsSent) return;
       monsSent = text;
@@ -429,6 +431,12 @@
     if (!busy) next();
   }
   setInterval(sendStats, 30000);
+  // A sign of life every minute: the reports above only go out when something changes, so
+  // without it the app couldn't tell a quiet game from a page that crashed or froze.
+  setInterval(() => {
+    queue.push('[multiview-alive]');
+    if (!busy) next();
+  }, 60000);
 
   // The game's own Battery Saver ("Turn the scene on" to leave it: the scene stops drawing) and
   // its ULTRA Battery Saver (the whole page leaves the screen for one text box, and the HUD,

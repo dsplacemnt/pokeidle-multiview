@@ -3,6 +3,39 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.30.0',
+    date: '2026-12-01',
+    notes: {
+      pt: [
+        'A Análise do time agora abre na tela principal, no lugar dos jogos, com muito mais espaço. A Pokébola abre e fecha; o ✕, o Esc, o nome de uma conta, o ECO ou o + SLOT voltam para os jogos. Enquanto ela está aberta, os jogos dormem como quando você olha outra conta.',
+        'Novo Resumo: um cartão por conta com o Pokémon mais forte agora (o Poder que o jogo mostra, para ginásios e chefes), o melhor para upar (quem fica mais forte depois de upar e evoluir, com todos comparados no mesmo nível) e quem está lutando. O Ranking com todas as contas juntas saiu.',
+        'Ícones dos Pokémon, com o sprite do próprio jogo, no Resumo e nas abas de cada conta.',
+        'Nas abas de cada conta, o Time sempre aparece (mesmo abaixo da Nota mínima), "Poder agora" mostra o número do jogo e o resto vem ordenado por quem vale mais a pena upar. Um aviso aparece quando a lista de uma conta tem mais de um dia.',
+        'O app agora percebe quando o jogo de uma conta trava ou para de responder: aparece "O jogo parou de responder" no slot, no modo economia e no Discord, e o ⟳ abre o jogo de novo.',
+        'Se o navegador de uma conta fechar sozinho, o app reabre o jogo e as lives dela em poucos segundos. Antes, as lives ficavam paradas sem aviso até o app ser reiniciado.',
+        'Correções: fechar um slot e abrir outra conta no mesmo número não mostra mais os Pokémon da conta antiga; mudar o modo de um slot, quando falha, volta ao modo anterior em vez de deixar o slot vazio; o app não entra mais num ciclo de reinícios quando o WebView2 está com problema.',
+      ],
+      en: [
+        'Team analysis now opens in the main window, in place of the games, with much more room. The Pokéball opens and closes it; ✕, Esc, an account\'s name, ECO or + SLOT go back to the games. While it\'s open, the games sleep as when you look at another account.',
+        'New Summary: a card per account with the strongest Pokémon now (the Power the game shows, for gyms and bosses), the best to level (who ends up strongest after leveling and evolving, everyone compared at the same level) and who\'s fighting. The Ranking with every account together is gone.',
+        'Pokémon icons, with the game\'s own sprite, in the Summary and in each account\'s tab.',
+        'In each account\'s tab the Team always shows (even below the minimum Score), "Power now" shows the game\'s number and the rest is sorted by who is most worth leveling. A note shows when an account\'s list is more than a day old.',
+        'The app now notices when an account\'s game freezes or stops responding: "The game stopped responding" shows on the slot, in economy mode and on Discord, and ⟳ opens the game again.',
+        'If an account\'s browser closes by itself, the app reopens its game and streams within seconds. Before, the streams stayed stopped with no warning until the app was restarted.',
+        'Fixes: closing a slot and opening another account under the same number no longer shows the old account\'s Pokémon; changing a slot\'s mode, when it fails, goes back to the previous mode instead of leaving the slot empty; the app no longer gets stuck restarting over and over when WebView2 is broken.',
+      ],
+      es: [
+        'El Análisis del equipo ahora se abre en la ventana principal, en lugar de los juegos, con mucho más espacio. La Pokébola lo abre y lo cierra; ✕, Esc, el nombre de una cuenta, ECO o + SLOT vuelven a los juegos. Mientras está abierto, los juegos duermen como cuando miras otra cuenta.',
+        'Nuevo Resumen: una tarjeta por cuenta con el Pokémon más fuerte ahora (el Poder que muestra el juego, para gimnasios y jefes), el mejor para subir de nivel (quien queda más fuerte después de subir y evolucionar, todos comparados al mismo nivel) y quién está luchando. El Ranking con todas las cuentas juntas se fue.',
+        'Íconos de los Pokémon, con el sprite del propio juego, en el Resumen y en la pestaña de cada cuenta.',
+        'En la pestaña de cada cuenta el Equipo siempre aparece (aun debajo de la Nota mínima), "Poder ahora" muestra el número del juego y el resto se ordena por quién más vale la pena subir. Aparece un aviso cuando la lista de una cuenta tiene más de un día.',
+        'La app ahora nota cuando el juego de una cuenta se traba o deja de responder: aparece "El juego dejó de responder" en el slot, en el modo ahorro y en Discord, y ⟳ abre el juego de nuevo.',
+        'Si el navegador de una cuenta se cierra solo, la app vuelve a abrir su juego y sus streams en pocos segundos. Antes, los streams quedaban parados sin aviso hasta reiniciar la app.',
+        'Correcciones: cerrar un slot y abrir otra cuenta con el mismo número ya no muestra los Pokémon de la cuenta anterior; cambiar el modo de un slot, cuando falla, vuelve al modo anterior en vez de dejar el slot vacío; la app ya no queda reiniciándose una y otra vez cuando WebView2 tiene un problema.',
+      ],
+    },
+  },
+  {
     version: '0.29.0',
     date: '2026-11-30',
     notes: {

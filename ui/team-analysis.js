@@ -293,6 +293,11 @@
       const real = danoReal(pk, esp, nivel);
       const bestNoMega = [{ name: esp.name, dps: real.dps, golpe: real.golpe, cats: real.cats, self: true }, ...forms.filter((f) => !f.mega)].sort((a, b) => b.dps - a.dps)[0];
       const bestMega = forms.filter((f) => f.mega).sort((a, b) => b.dps - a.dps)[0] ?? null;
+      const powerAt = poderJogo(pk, esp, nivel);
+      // Its strongest form at the comparison level by the game's PvE power (itself, a final
+      // form, or a Mega when Megas count): what leveling it leads to.
+      const top = [{ name: esp.name, power: powerAt, mega: null, self: true }, ...forms.map((f) => ({ name: f.name, power: f.power, mega: f.mega, self: false }))]
+        .sort((a, b) => b.power - a.power)[0];
       return {
         types: tiposDe(esp),
         score,
@@ -301,7 +306,8 @@
         golpe: real.golpe,
         cats: real.cats,
         powerNow: poderJogo(pk, esp, pk.level),
-        powerAt: poderJogo(pk, esp, nivel),
+        powerAt,
+        top,
         forms,
         best: bestNoMega,
         bestMega,
