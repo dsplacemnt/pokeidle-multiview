@@ -3,6 +3,27 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.30.2',
+    date: '2026-12-03',
+    notes: {
+      pt: [
+        'As lives em segundo plano pesam muito menos: continuam tocando e contando, mas o vídeo não é mais desenhado sem ninguém ver. O app usa menos CPU e deixa a placa de vídeo quase toda livre, com a janela aberta ou minimizada. Ao abrir uma live, a imagem aparece normalmente.',
+        'As lives da Twitch em segundo plano usam um player menor e gastam menos memória de vídeo, principalmente com a janela em tela cheia.',
+        'No modo economia, a Pokébola e o desenho da TV ficam parados, e o painel só se atualiza com a janela aberta. Ao voltar, os dados aparecem em um ou dois segundos.',
+      ],
+      en: [
+        'Background streams are much lighter: they keep playing and counting, but the video is no longer drawn with nobody watching. The app uses less CPU and leaves the graphics card almost entirely free, with the window open or minimized. Open a stream and its picture shows as usual.',
+        'Twitch streams in the background use a smaller player and take less video memory, mostly with the window maximized.',
+        'In economy mode the Pokéball and the TV drawing stand still, and the screen only updates while the window is open. When you come back, the data shows within a second or two.',
+      ],
+      es: [
+        'Los streams en segundo plano pesan mucho menos: siguen reproduciéndose y contando, pero el video ya no se dibuja si nadie lo ve. La app usa menos CPU y deja la tarjeta gráfica casi libre, con la ventana abierta o minimizada. Al abrir un stream, la imagen aparece como siempre.',
+        'Los streams de Twitch en segundo plano usan un reproductor más pequeño y gastan menos memoria de video, sobre todo con la ventana maximizada.',
+        'En el modo economía, la Pokébola y el dibujo de la TV quedan quietos, y la pantalla solo se actualiza con la ventana abierta. Al volver, los datos aparecen en uno o dos segundos.',
+      ],
+    },
+  },
+  {
     version: '0.30.1',
     date: '2026-12-02',
     notes: {

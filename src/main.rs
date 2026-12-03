@@ -87,11 +87,19 @@ const DESKTOP_LAYOUT: &str = include_str!("../scripts/desktop-layout.js");
 const LOWEST_QUALITY: &str = include_str!("../scripts/lowest-quality.js");
 const ALWAYS_VISIBLE: &str = include_str!("../scripts/always-visible.js");
 const KICK_LIGHT: &str = include_str!("../scripts/kick-light.js");
+/// Twitch's light player only ever runs in the background, so its video is transparent: it plays
+/// and counts the same, but none of its frames are drawn (drawing them off-screen is most of what
+/// a background stream costs). kick-light.js does the same on Kick's page.
+const UNDRAWN_VIDEO: &str = "(() => { const s = document.createElement('style'); s.textContent = 'video { opacity: 0 !important; }'; (document.head || document.documentElement).appendChild(s); })();";
 const GAME_WATCH: &str = include_str!("../scripts/game-watch.js");
 /// A Kick page running in the background is parked at this size (logical px) instead of its
 /// tile's: a small page lays out in Kick's compact layout and its player has fewer pixels to
 /// draw. It gets the tile's size back when shown.
 const KICK_BACKGROUND_SIZE: (f64, f64) = (480.0, 360.0);
+/// Same for Twitch's embed player (its documented minimum is 400×300). Without this the hidden
+/// players take the window's size: 16 of them on a maximized 2560×1440 window came with about
+/// 400 MB more video memory. A visit's full page keeps the tile's size (see `background_size`).
+const TWITCH_BACKGROUND_SIZE: (f64, f64) = (480.0, 360.0);
 
 struct AppState {
     config: Config,
@@ -493,12 +501,19 @@ fn publish(app: &AppHandle, _state: &AppState) {
 }
 
 fn publish_now(app: &AppHandle, state: &AppState) {
-    let view = state_view(state);
+    let mut view = state_view(state);
+    // Only the rest screen draws the hunts and the sprites. With the window away nobody sees it:
+    // it gets the state when the window is back (see sleeping.rs). Its own event: a page's plain
+    // `listen` hears what's sent to every other page too, and those get no hunts.
+    if state.config.economy && !away::is_away() {
+        let _ = app.emit_to(REST_PAGE, "rest-state", view.clone());
+    }
+    view.hunts = HashMap::new();
+    view.sprites = HashMap::new();
     let _ = app.emit_to("toolbar", "state", view.clone());
     for id in 1..=MAX_SLOTS {
         let _ = app.emit_to(header_label(id).as_str(), "state", view.clone());
     }
-    let _ = app.emit_to(REST_PAGE, "state", view.clone());
     // The streams-only slots' own page (only those: the others are the game, a remote site).
     for slot in state.config.slots.iter().filter(|s| s.streams_only) {
         let _ = app.emit_to(slot_label(slot.id).as_str(), "state", view.clone());
@@ -750,6 +765,18 @@ fn parked(r: Rect) -> Rect {
     Rect { x: -(r.w + 100.0), ..r }
 }
 
+/// The size of a stream page running in the background. Twitch's is small only while it's on the
+/// light player: a visit's full page needs the room for its chat column (the chest and the
+/// channel points are there), so it keeps the tile's size.
+fn background_size(tile: Rect, platform: Option<Platform>, light_kick: bool, visiting: bool) -> Rect {
+    let small = match platform {
+        Some(Platform::Kick) if light_kick => Some(KICK_BACKGROUND_SIZE),
+        Some(Platform::Twitch) if !visiting => Some(TWITCH_BACKGROUND_SIZE),
+        _ => None,
+    };
+    small.map_or(tile, |(w, h)| Rect { w, h, ..tile })
+}
+
 /// Where one webview goes in a layout.
 enum Placement {
     /// Visible in the window at this rect.
@@ -791,13 +818,14 @@ fn layout_plan(app: &AppHandle) -> tauri::Result<Vec<(String, Placement)>> {
     // Economy mode's rest screen, or the team board over it (closing the board goes back to it).
     plan.push((REST_PAGE.to_string(), if economy && !team_view { Placement::Show(area) } else { Placement::Hide(None) }));
     plan.push((team::PAGE.to_string(), if team_view { Placement::Show(area) } else { Placement::Hide(None) }));
-    let (panels, ids, light_kick) = {
+    let (panels, ids, light_kick, visiting) = {
         let state = app.state::<Mutex<AppState>>();
         let state = state.lock().unwrap();
         (
             state.panels.clone(),
             state.config.slots.iter().map(|s| s.id).collect::<Vec<u8>>(),
             state.config.light_kick_background,
+            state.visiting.clone(),
         )
     };
     let layout = current_layout(app)?;
@@ -826,15 +854,8 @@ fn layout_plan(app: &AppHandle) -> tauri::Result<Vec<(String, Placement)>> {
             } else if is_panel {
                 // Background streams are parked outside the window instead of hidden: the
                 // page still counts as visible, so players start (and keep) playing.
-                let kick = slot_panels
-                    .and_then(|p| p.page(&label))
-                    .is_some_and(|p| p.platform == Platform::Kick);
-                let size = if kick && light_kick {
-                    let (w, h) = KICK_BACKGROUND_SIZE;
-                    Rect { w, h, ..tile_or_full }
-                } else {
-                    tile_or_full
-                };
+                let platform = slot_panels.and_then(|p| p.page(&label)).map(|p| p.platform);
+                let size = background_size(tile_or_full, platform, light_kick, visiting.contains(&label));
                 Placement::Park(parked(size))
             } else {
                 // The game behind a shown panel, or a slot that isn't on screen (it falls
@@ -894,6 +915,21 @@ fn apply_layout(app: &AppHandle) -> tauri::Result<()> {
     // The game that shows wakes at once; the ones out of sight fall asleep (sleeping.rs).
     sleeping::update(app);
     Ok(())
+}
+
+/// Puts one parked stream page at its current background size (a Twitch visit starting or
+/// ending), leaving every other page alone.
+fn resize_parked(app: &AppHandle, label: &str) {
+    let Ok(plan) = layout_plan(app) else { return };
+    let rect = plan.into_iter().find_map(|(l, p)| match p {
+        Placement::Park(r) if l == label => Some(r),
+        _ => None,
+    });
+    if let (Some(r), Some(page)) = (rect, app.get_webview(label)) {
+        if let Err(e) = set_rect(&page, r) {
+            eprintln!("[layout] {label}: {e}");
+        }
+    }
 }
 
 /// A webview in slot `slot_id`'s browser session. The game and its Twitch/Kick panel both
@@ -985,6 +1021,9 @@ fn lower_player_quality(webview: &tauri::Webview, payload: &PageLoadPayload<'_>)
     {
         if let Err(e) = webview.eval(LOWEST_QUALITY) {
             eprintln!("[panel] could not lower quality: {e}");
+        }
+        if let Err(e) = webview.eval(UNDRAWN_VIDEO) {
+            eprintln!("[panel] could not stop drawing the video: {e}");
         }
     }
 }
@@ -1567,8 +1606,10 @@ fn create_page(
         None => hidden_tile_of(app)?,
     };
     if background {
-        // Born off-screen (not hidden) so the player autoplays; see apply_layout.
-        r = parked(r);
+        // Born off-screen (not hidden) so the player autoplays, at its background size; see
+        // apply_layout.
+        let light_kick = app.state::<Mutex<AppState>>().lock().unwrap().config.light_kick_background;
+        r = parked(background_size(r, Some(platform), light_kick, false));
     }
     // A page the app opens by itself (a background stream) doesn't take the focus: that would
     // bring a minimized or tray window back on screen.
@@ -2833,8 +2874,8 @@ fn stats_reported(app: &AppHandle, id: u8, json: &str) {
     if state.config.focus == Some(id) {
         let _ = app.emit_to(FOCUS_PANEL, "focus", focus_view(&state));
     }
-    // Economy mode's screen shows every account's hunt.
-    if state.config.economy {
+    // Economy mode's screen shows every account's hunt (nobody sees it with the window away).
+    if state.config.economy && !away::is_away() {
         publish(app, &state);
     }
     // The game page's memory (heavy.rs locks the state itself).
@@ -3563,9 +3604,11 @@ fn start_twitch_visits(app: &AppHandle) {
         let Some(page) = app.get_webview(&label) else { continue };
         let channel = channels::Channel { platform: Platform::Twitch, login: login.clone() };
         println!("[auto] visiting Twitch {login} ({label})");
+        resize_parked(app, &label);
         if let Err(e) = page.navigate(channel.page_url().parse().unwrap()) {
             eprintln!("[auto] {label}: could not open the full page: {e}");
             app.state::<Mutex<AppState>>().lock().unwrap().visiting.remove(&label);
+            resize_parked(app, &label);
             continue;
         }
         // Back to the light player after the visit, unless the stream was shown meanwhile.
@@ -3580,6 +3623,7 @@ fn start_twitch_visits(app: &AppHandle) {
             };
             if let (false, Some(page)) = (shown, back_app.get_webview(&label)) {
                 switch_page(&page, false);
+                resize_parked(&back_app, &label);
             }
         });
     }

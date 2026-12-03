@@ -116,8 +116,18 @@ pub fn reported(id: u8, json: &str) {
 /// The clock: sleeps that came due and the window going away or coming back.
 pub fn start(app: &AppHandle) {
     let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(TICK);
-        update(&app);
+    std::thread::spawn(move || {
+        let mut was_away = false;
+        loop {
+            std::thread::sleep(TICK);
+            update(&app);
+            // The window is back: the rest screen, left alone meanwhile, gets the state.
+            let away = crate::away::is_away();
+            if was_away && !away {
+                let state = app.state::<Mutex<AppState>>();
+                crate::publish(&app, &state.lock().unwrap());
+            }
+            was_away = away;
+        }
     });
 }

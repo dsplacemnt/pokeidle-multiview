@@ -6,8 +6,11 @@
 // - pauses the page's decorative looping videos (reward animations);
 // - picks the player's lowest quality ("160p"), like the Twitch light player does.
 //
-// The video itself and every element around it are never hidden: the browser may pause a
-// hidden video, and the stream must keep playing to keep counting.
+// - makes the video transparent: it plays and counts the same, but none of its frames are
+//   drawn (drawing them off-screen is most of what a background stream costs).
+//
+// The video keeps its place and size, and no element around it is hidden: the browser may pause
+// a hidden video, and the stream must keep playing to keep counting.
 //
 // The app evaluates this file followed by `__multiviewLight(true)` when the page goes to the
 // background and `__multiviewLight(false)` when it is shown again (which also puts the quality
@@ -25,6 +28,7 @@
       transition: none !important;
     }
     html.${LIGHT} .${HIDE} { display: none !important; }
+    html.${LIGHT} video { opacity: 0 !important; }
   `;
 
   // The parts of the page around the player.

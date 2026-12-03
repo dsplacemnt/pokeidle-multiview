@@ -34,7 +34,7 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   asks WebView2 to keep its memory low. The hunt goes on as usual; the game wakes as soon as it
   shows again (only one game ever wakes at a time).
 - **Economy mode.** **ECO** on the top bar (or `Ctrl+E`) hides every slot, which keeps running
-  in the background, and shows a light screen instead: a little animation, what needs you
+  in the background, and shows a light screen instead: a still Pokéball, what needs you
   (streams with a ⚠, IdleHub votes that are ready, each with a button) and a card per account:
   its trainer level, its Pokémon vs the wild one (small pictures, names in the tooltip),
   Twitch/Kick streams open, **every bonus it has running and where each comes from** (VIP, shop

@@ -17,35 +17,13 @@
       background: radial-gradient(ellipse at 50% 38%, #1c2029 0%, var(--bg) 62%); }
     .wrap { width: min(1560px, calc(100% - 64px)); display: grid; gap: 18px; justify-items: center; }
 
-    /* The ball: wobbles like a capture, rests, wobbles again. Only transforms and opacity
-       animate, which the compositor does without redrawing the page. */
+    /* The ball stands still: anything that moves here makes the GPU draw the whole window at
+       the monitor's refresh rate for as long as this screen shows. */
     .stage { position: relative; width: 150px; height: 150px; display: grid; place-items: center; }
-    .ball { width: 112px; height: 112px; transform-origin: 50% 88%; animation: wobble 3.2s ease-in-out infinite; }
+    .ball { width: 112px; height: 112px; }
     .ball svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .45)); }
-    .glow { transform-origin: 32px 32px; animation: glow 3.2s ease-in-out infinite; }
     .shadow { position: absolute; bottom: 4px; width: 84px; height: 12px; border-radius: 50%;
-      background: rgba(0, 0, 0, .45); filter: blur(4px); animation: shadow 3.2s ease-in-out infinite; }
-    .spark { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
-      opacity: 0; animation: spark 3.2s ease-out infinite; }
-    .spark.a { top: 22px; left: 18px; animation-delay: 1.9s; }
-    .spark.b { top: 10px; right: 26px; animation-delay: 2.05s; }
-    .spark.c { top: 46px; right: 8px; animation-delay: 2.2s; }
-    @keyframes wobble {
-      0%, 46%, 100% { transform: rotate(0); }
-      8% { transform: rotate(-16deg); }
-      16% { transform: rotate(13deg); }
-      24% { transform: rotate(-8deg); }
-      32% { transform: rotate(4deg); }
-      40% { transform: rotate(0); }
-    }
-    @keyframes shadow {
-      0%, 46%, 100% { transform: scaleX(1); opacity: .9; }
-      8%, 24% { transform: scaleX(.86); opacity: .7; }
-      16%, 32% { transform: scaleX(.92); opacity: .8; }
-    }
-    @keyframes glow { 0%, 50%, 100% { opacity: 0; } 62% { opacity: 1; } 78% { opacity: 0; } }
-    @keyframes spark { 0% { opacity: 0; transform: scale(.4) translateY(0); } 15% { opacity: 1; } 60% { opacity: 0; transform: scale(1) translateY(-14px); } 100% { opacity: 0; } }
-    @media (prefers-reduced-motion: reduce) { .ball, .shadow, .glow, .spark { animation: none; } }
+      background: rgba(0, 0, 0, .45); filter: blur(4px); opacity: .9; }
     /* The ball, the title and the button: stacked and centred when the window is tall. */
     .hero { display: grid; gap: 18px; justify-items: center; }
     /* Not that tall (a maximized Full HD window included): one row as wide as the cards (small
@@ -59,10 +37,6 @@
       .stage { width: 52px; height: 52px; flex: none; }
       .ball { width: 42px; height: 42px; }
       .shadow { width: 32px; height: 6px; bottom: 0; }
-      .spark { width: 4px; height: 4px; }
-      .spark.a { top: 4px; left: 2px; }
-      .spark.b { top: 0; right: 4px; }
-      .spark.c { top: 14px; right: -2px; }
     }
 
     header { text-align: center; display: grid; gap: 6px; }
@@ -143,12 +117,9 @@
     .so-art span { color: #b9bfcc; font-size: 12.5px; }
     .so-art small { color: var(--muted); font-size: 11.5px; }
     .so-art b, .so-art span, .so-art small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .so-art .wave { animation: so-wave 2.6s ease-in-out infinite; }
-    .so-art .wave.w2 { animation-delay: .35s; }
-    .so-art .live-dot { animation: so-blink 1.6s ease-in-out infinite; }
-    @keyframes so-wave { 0%, 100% { opacity: .15; } 50% { opacity: .9; } }
-    @keyframes so-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
-    @media (prefers-reduced-motion: reduce) { .so-art .wave, .so-art .live-dot { animation: none; } }
+    /* Still, like the ball. */
+    .so-art .wave { opacity: .6; }
+    .so-art .wave.w2 { opacity: .3; }
     .lvl { color: var(--muted); flex: none; }
     .lvl b { color: var(--text); font-weight: 600; }
     /* Gold and supplies: the game's own icon, how many, and how long it lasts (the item's name
@@ -233,7 +204,6 @@
   <div class="wrap">
     <div class="hero">
     <div class="stage" aria-hidden="true">
-      <span class="spark a"></span><span class="spark b"></span><span class="spark c"></span>
       <div class="ball">
         <svg viewBox="0 0 64 64">
           <circle cx="32" cy="32" r="27" fill="#f4f6f9"/>
@@ -242,7 +212,6 @@
           <circle cx="32" cy="32" r="28.5" fill="none" stroke="#1c1f26" stroke-width="3"/>
           <circle cx="32" cy="32" r="10" fill="#1c1f26"/>
           <circle cx="32" cy="32" r="6.5" fill="#f4f6f9"/>
-          <circle class="glow" cx="32" cy="32" r="6.5" fill="#fff6c2"/>
           <ellipse cx="22" cy="15" rx="8" ry="4.5" fill="#fff" opacity=".35" transform="rotate(-32 22 15)"/>
         </svg>
       </div>
@@ -537,7 +506,7 @@
       <rect x="16" y="18" width="40" height="32" rx="5" fill="url(#so-screen)" opacity=".9"/>
       <path d="M32 27v14l11-7z" fill="#fff"/>
       <rect x="19" y="21" width="17" height="7" rx="3.5" fill="#ff4d5e"/>
-      <circle class="live-dot" cx="22.5" cy="24.5" r="1.4" fill="#fff"/>
+      <circle cx="22.5" cy="24.5" r="1.4" fill="#fff"/>
       <text x="25" y="26.6" font-size="5.2" font-weight="700" fill="#fff" font-family="Segoe UI, sans-serif">LIVE</text>
       <circle cx="62.5" cy="27" r="2.6" fill="#3a3f4b"/><circle cx="62.5" cy="36" r="2.6" fill="#3a3f4b"/>
       <rect x="20" y="55" width="7" height="4" rx="1.5" fill="#3a3f4b"/><rect x="53" y="55" width="7" height="4" rx="1.5" fill="#3a3f4b"/>
@@ -728,7 +697,7 @@
     }
 
     document.getElementById('leave').addEventListener('click', () => invoke('set_economy', { on: false }));
-    listen('state', (e) => { latest = e.payload; render(); });
+    listen('rest-state', (e) => { latest = e.payload; render(); });
     I18N.onChange(render);
     Shortcuts.onChange(render);
     invoke('get_state').then((s) => { latest = s; render(); });
