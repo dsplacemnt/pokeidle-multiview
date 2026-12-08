@@ -287,6 +287,8 @@
         <span><span data-i18n>Close to the tray</span><span class="hint" data-i18n>× keeps the app and its streams running near the clock. Quit from the tray icon.</span></span></label>
       <label class="row"><input type="checkbox" id="minimize_to_tray">
         <span><span data-i18n>Minimize to the tray</span><span class="hint" data-i18n>Minimizing hides the app from the taskbar too.</span></span></label>
+      <label class="row"><input type="checkbox" id="gentle_start">
+        <span><span data-i18n>Gentle start</span><span class="hint" data-i18n>For slower PCs: the accounts open one at a time and the streams little by little. Turns itself on after a start that didn't finish.</span></span></label>
     </section>
 
     <section>
@@ -452,7 +454,7 @@
     let savedTab = 'general';
     try { savedTab = localStorage.getItem('settings-tab') || 'general'; } catch {}
     showTab(savedTab);
-    const boxes = ['close_to_tray', 'minimize_to_tray', 'keep_awake', 'light_kick_background', 'kick_daily'];
+    const boxes = ['close_to_tray', 'minimize_to_tray', 'keep_awake', 'light_kick_background', 'kick_daily', 'gentle_start'];
     const reload = document.getElementById('auto_reload_minutes');
     const saved = document.getElementById('saved');
 

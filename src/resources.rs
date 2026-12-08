@@ -210,6 +210,47 @@ fn read_process(pid: u32) -> Option<(u64, u64)> {
     Some((jiffies * TICKS_PER_JIFFY, memory_kb * 1024))
 }
 
+/// The whole PC's CPU time so far as (busy, total) in the OS's own ticks: every process, not
+/// just the app's (a slower PC can be busy with something else too).
+#[cfg(windows)]
+fn system_times() -> Option<(u64, u64)> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetSystemTimes(idle: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> i32;
+    }
+    let (mut idle, mut kernel, mut user) = (FileTime::default(), FileTime::default(), FileTime::default());
+    if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
+        return None;
+    }
+    // Kernel time includes the idle time.
+    let total = kernel.ticks() + user.ticks();
+    Some((total.saturating_sub(idle.ticks()), total))
+}
+
+#[cfg(target_os = "linux")]
+fn system_times() -> Option<(u64, u64)> {
+    let stat = std::fs::read_to_string("/proc/stat").ok()?;
+    let values: Vec<u64> = stat.lines().next()?.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
+    let total: u64 = values.iter().sum();
+    // idle + iowait
+    let idle = values.get(3).copied().unwrap_or(0) + values.get(4).copied().unwrap_or(0);
+    Some((total.saturating_sub(idle), total))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn system_times() -> Option<(u64, u64)> {
+    None
+}
+
+/// The whole PC's CPU use over the last couple of seconds, 0–100 (−1 until measured). Updated
+/// by `start`'s loop; gentle.rs paces the start with it.
+static SYSTEM_CPU: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+pub fn system_cpu() -> Option<f64> {
+    let v = SYSTEM_CPU.load(std::sync::atomic::Ordering::Relaxed);
+    (v >= 0).then(|| f64::from(v))
+}
+
 #[cfg(not(any(windows, target_os = "linux")))]
 fn process_parents() -> Vec<(u32, u32)> {
     Vec::new()
@@ -227,8 +268,18 @@ pub fn start(app: AppHandle) {
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
         let mut last: HashMap<u32, u64> = HashMap::new();
         let mut last_at = Instant::now();
+        let mut last_system = system_times();
         loop {
             std::thread::sleep(EVERY);
+            let system = system_times();
+            if let (Some((busy, total)), Some((busy0, total0))) = (system, last_system) {
+                let span = total.saturating_sub(total0);
+                if span > 0 {
+                    let pct = (busy.saturating_sub(busy0) as f64 / span as f64 * 100.0).clamp(0.0, 100.0);
+                    SYSTEM_CPU.store(pct.round() as i32, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            last_system = system;
             let pids = tree(me, &process_parents());
             let now = Instant::now();
             let elapsed = now.duration_since(last_at).as_secs_f64();

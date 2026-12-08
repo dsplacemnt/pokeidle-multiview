@@ -20,6 +20,16 @@
   const text = (el) => (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
 
   const dialogs = () => [...document.querySelectorAll('[role="dialog"]')].filter((d) => d.getClientRects().length);
+  // Kick's dialogs fill in a moment after the click, longer on a page that just loaded (the
+  // first tries after the app starts found no redeem button): wait up to `ms` for `find`.
+  async function waitFor(find, ms) {
+    const until = Date.now() + ms;
+    for (;;) {
+      const found = find();
+      if (found || Date.now() >= until) return found;
+      await sleep(300);
+    }
+  }
   async function closeAll() {
     for (let i = 0; i < 3; i++) {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
@@ -35,7 +45,7 @@
     busy = true;
     try {
       if (!document.getElementById('video-player')) return 'not live';
-      const pointsButton = document.querySelector('[data-testid="channel-points-button"]');
+      const pointsButton = await waitFor(() => document.querySelector('[data-testid="channel-points-button"]'), 5000);
       if (!pointsButton) return 'no points button (logged out?)';
       const balance = amount(text(pointsButton));
       // The cheapest price seen on this channel, so the panel isn't opened while points are short.
@@ -43,14 +53,14 @@
       if (known && balance < known) return `not enough points (${balance}/${known})`;
 
       pointsButton.click();
-      await sleep(1500);
-      const rewards = dialogs()
+      const listRewards = () => dialogs()
         .flatMap((d) => [...d.querySelectorAll('button')])
         .map((button) => ({ button, label: text(button) }))
         .filter((r) => pattern.test(r.label))
         .map((r) => ({ ...r, cost: amount(r.label) }))
         .filter((r) => Number.isFinite(r.cost))
         .sort((a, b) => a.cost - b.cost);
+      const rewards = (await waitFor(() => { const list = listRewards(); return list.length ? list : null; }, 6000)) || [];
       if (!rewards.length) {
         await closeAll();
         return 'this channel has no such reward';
@@ -63,10 +73,14 @@
       }
 
       cheapest.button.click();
-      await sleep(1200);
-      // The reward's own dialog: it names the reward and holds the redeem button.
-      const detail = dialogs().find((d) => pattern.test(text(d)) && [...d.querySelectorAll('button')].some((b) => /^(resgatar|redeem|canjear)$/i.test(text(b))));
-      const redeem = detail && [...detail.querySelectorAll('button')].find((b) => /^(resgatar|redeem|canjear)$/i.test(text(b)));
+      // The reward's own dialog: it names the reward and holds the redeem button (which may
+      // show disabled for a moment while it loads).
+      const isRedeem = (b) => /^(resgatar|redeem|canjear)$/i.test(text(b));
+      const findDetail = () => dialogs().find((d) => pattern.test(text(d)) && [...d.querySelectorAll('button')].some(isRedeem));
+      const ready = () => { const d = findDetail(); const b = d && [...d.querySelectorAll('button')].find(isRedeem); return b && !b.disabled ? b : null; };
+      await waitFor(ready, 8000);
+      const detail = findDetail();
+      const redeem = detail && [...detail.querySelectorAll('button')].find(isRedeem);
       if (!redeem || redeem.disabled) {
         const why = detail ? 'redeem button disabled' : 'no redeem button';
         await closeAll();

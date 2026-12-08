@@ -43,6 +43,13 @@
       animation: spin .8s linear infinite; flex: none; }
     .acc.ok .spin { border: 0; animation: none; background: var(--ok); width: 8px; height: 8px; margin: 1px; }
     @keyframes spin { to { transform: rotate(360deg); } }
+    /* Shown when the loading takes a while: gentle start from now on. */
+    .slow { display: none; flex-direction: column; align-items: center; gap: 4px; margin-top: -2px; }
+    .slow.on { display: flex; animation: rise .3s ease-out both; }
+    .slow button { background: var(--chip); color: var(--text); border: 0; border-radius: 6px; height: 26px; padding: 0 12px;
+      font: inherit; font-size: 12px; cursor: pointer; }
+    .slow button:hover { background: #3a4150; }
+    .slow small { color: var(--muted); font-size: 11.5px; text-align: center; }
   </style>
   <script src="i18n.js"></script>
 </head>
@@ -61,6 +68,10 @@
     <div class="status" id="status"></div>
     <div class="bar"><i id="fill"></i></div>
     <div class="accounts" id="accounts"></div>
+    <div class="slow" id="slow">
+      <button id="slow-btn" data-i18n>Open more slowly</button>
+      <small data-i18n>PC struggling? The rest opens little by little.</small>
+    </div>
   </div>
   <script>
     // While the games load: one chip per account (spinner, then green) and a progress bar.
@@ -98,7 +109,18 @@
       const card = document.getElementById('card');
       card.classList.toggle('done', !!view.done);
       if (view.done) card.classList.add('out');
+      // After a while still loading (and not gentle yet): offer to go slower.
+      document.getElementById('slow').classList.toggle('on', slowOffer && !view.done && !view.gentle);
     }
+
+    // "Open more slowly" shows after 15 s of loading.
+    let slowOffer = false;
+    setTimeout(() => { slowOffer = true; render(); }, 15000);
+    document.getElementById('slow-btn').addEventListener('click', () => {
+      slowOffer = false;
+      render();
+      invoke('start_gently').catch(() => {});
+    });
 
     listen('splash', (e) => render(e.payload));
     I18N.onChange(() => render());

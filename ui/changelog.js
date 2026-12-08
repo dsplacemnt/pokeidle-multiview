@@ -3,6 +3,36 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.33.0',
+    date: '2026-12-08',
+    notes: {
+      pt: [
+        'Novo: Início suave, para PCs mais fracos (⚙ → Geral → Janela). As contas abrem uma de cada vez e as lives aos poucos, esperando a CPU respirar, então o PC continua usável enquanto o app inicia. A janela aparece assim que os jogos carregam, e as lives que faltam continuam abrindo atrás dela (⏳ na barra de cima).',
+        'Vem desligado, mas liga sozinho quando precisa: se a última abertura não terminou (o app travou ou foi fechado no meio), se a CPU ficou cheia durante a abertura, ou se você clicar em "Abrir mais devagar" na tela de carregamento. O histórico da conta avisa quando isso acontece.',
+        'Novo no painel de estatísticas: o card "Bônus ativos" mostra cada bônus que o jogo está contando para a conta e de onde ele vem (VIP, guild, loja, Twitch, Kick, evento, raid, Prey), com a porcentagem e o tempo que falta, separado por XP, captura, lure, loot e Prey.',
+        'A Kick pode levar até meia hora para o jogo contar um resgate. Nas metas, o app agora já conta as horas que você acabou de resgatar e não compra o mesmo bônus de novo enquanto espera o jogo. Se o jogo não contar um resgate em 45 minutos, o histórico da conta avisa: os pontos foram gastos e o bônus não veio.',
+        'Os resgates na Kick logo depois de abrir o app não falham mais: o app espera a página carregar o botão de resgatar em vez de desistir.',
+        'O log do app (⚙ → Sobre → Copiar diagnóstico) agora diz o canal de cada resgate e quando o tempo dos bônus muda, o que ajuda a investigar um bônus que não entrou.',
+      ],
+      en: [
+        'New: Gentle start, for slower PCs (⚙ → General → Window). The accounts open one at a time and the streams little by little, waiting for the CPU to breathe, so the PC stays usable while the app starts. The window shows as soon as the games have loaded, and the remaining streams keep opening behind it (⏳ on the top bar).',
+        'It comes off, but turns itself on when needed: if the last start didn\'t finish (the app froze or was closed halfway), if the CPU stayed full while starting, or if you click "Open more slowly" on the loading screen. The account\'s activity log says when that happens.',
+        'New in the stats panel: the "Active bonuses" card shows every bonus the game counts for the account and where it comes from (VIP, guild, shop, Twitch, Kick, event, raid, Prey), with its percentage and time left, split by XP, capture, lure, loot and Prey.',
+        'Kick can take up to half an hour before the game counts a redeem. In goals mode the app now counts the hours you just redeemed and doesn\'t buy the same bonus again while it waits for the game. If the game doesn\'t count a redeem within 45 minutes, the account\'s activity log says so: the points were spent and no bonus came.',
+        'Kick redeems right after opening the app no longer fail: the app waits for the page to load the redeem button instead of giving up.',
+        'The app\'s log (⚙ → About → Copy diagnostic) now names the channel of every redeem and notes when the bonus times change, which helps to look into a bonus that didn\'t come.',
+      ],
+      es: [
+        'Nuevo: Inicio suave, para PCs más lentas (⚙ → General → Ventana). Las cuentas abren de a una y los streams poco a poco, esperando a que la CPU respire, así la PC sigue usable mientras la app inicia. La ventana aparece apenas cargan los juegos, y los streams que faltan siguen abriéndose detrás (⏳ en la barra de arriba).',
+        'Viene desactivado, pero se activa solo cuando hace falta: si el último inicio no terminó (la app se trabó o se cerró a mitad), si la CPU quedó llena durante el inicio, o si haces clic en "Abrir más despacio" en la pantalla de carga. El historial de la cuenta avisa cuando pasa.',
+        'Nuevo en el panel de estadísticas: la tarjeta "Bonos activos" muestra cada bono que el juego cuenta para la cuenta y de dónde viene (VIP, guild, tienda, Twitch, Kick, evento, raid, Prey), con su porcentaje y el tiempo que falta, separado por XP, captura, lure, loot y Prey.',
+        'Kick puede tardar hasta media hora en que el juego cuente un canje. En el modo metas, la app ahora cuenta las horas que acabas de canjear y no compra el mismo bono otra vez mientras espera al juego. Si el juego no cuenta un canje en 45 minutos, el historial de la cuenta avisa: los puntos se gastaron y el bono no llegó.',
+        'Los canjes en Kick justo después de abrir la app ya no fallan: la app espera a que la página cargue el botón de canjear en vez de rendirse.',
+        'El registro de la app (⚙ → Acerca de → Copiar diagnóstico) ahora indica el canal de cada canje y cuándo cambia el tiempo de los bonos, lo que ayuda a investigar un bono que no llegó.',
+      ],
+    },
+  },
+  {
     version: '0.32.0',
     date: '2026-12-08',
     notes: {

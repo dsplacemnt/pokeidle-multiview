@@ -17,6 +17,7 @@ const WINDOW: &str = "splash";
 const SETTLE: Duration = Duration::from_millis(600);
 /// The main window shows by then even if a game never reports.
 const GIVE_UP: Duration = Duration::from_secs(45);
+const GIVE_UP_GENTLE: Duration = Duration::from_secs(150);
 
 #[derive(Serialize, Clone, Default)]
 pub struct SplashView {
@@ -27,13 +28,16 @@ pub struct SplashView {
     /// Saved streams reopened so far, of how many (None until known).
     streams: Option<(usize, usize)>,
     done: bool,
+    /// Gentle start (gentle.rs): the window shows once the games have loaded, the streams open
+    /// behind it; the "Open more slowly" button is gone.
+    gentle: bool,
 }
 
 impl SplashView {
     fn ready(&self) -> bool {
         let games = self.slots.iter().all(|(id, _)| self.loaded.contains(id));
         let streams = self.streams.is_some_and(|(done, total)| done >= total);
-        games && streams
+        games && (streams || crate::gentle::active())
     }
 }
 
@@ -41,7 +45,9 @@ static VIEW: Mutex<Option<SplashView>> = Mutex::new(None);
 static DONE: AtomicBool = AtomicBool::new(false);
 
 fn snapshot() -> SplashView {
-    VIEW.lock().unwrap().clone().unwrap_or_default()
+    let mut view = VIEW.lock().unwrap().clone().unwrap_or_default();
+    view.gentle = crate::gentle::active();
+    view
 }
 
 /// Opens the loading screen for these accounts (none = the main window shows right away).
@@ -58,7 +64,8 @@ pub fn open(app: &AppHandle, slots: &[SlotConfig]) {
         finish(app);
         return;
     }
-    let (w, h) = (440.0, 320.0);
+    // Room for the "Open more slowly" offer under the accounts.
+    let (w, h) = (440.0, 360.0);
     let builder = tauri::WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("splash.html".into()))
         .title("PokeIdle Multiview")
         .inner_size(w, h)
@@ -78,11 +85,27 @@ pub fn open(app: &AppHandle, slots: &[SlotConfig]) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(GIVE_UP);
+        // Gentle start opens the games one after the other: they get longer.
+        if crate::gentle::active() {
+            std::thread::sleep(GIVE_UP_GENTLE - GIVE_UP);
+        }
         if !DONE.load(Ordering::SeqCst) {
-            println!("[splash] still loading after {}s, showing the window anyway", GIVE_UP.as_secs());
+            println!("[splash] still loading, showing the window anyway");
             finish(&app);
         }
     });
+}
+
+/// "Open more slowly" on the loading screen: gentle start from now on (and in the next starts).
+#[tauri::command]
+pub fn start_gently(app: AppHandle) {
+    crate::gentle::switch_on(&app, crate::gentle::WHY_BUTTON);
+}
+
+/// Gentle start turned on during the loading (gentle.rs): the window no longer waits for every
+/// stream, and the button goes away.
+pub fn refresh(app: &AppHandle) {
+    update(app, |_| {});
 }
 
 /// Records a change and, once everything is ready, ends the loading screen.
@@ -126,6 +149,7 @@ fn finish(app: &AppHandle) {
         return;
     }
     println!("[splash] done, showing the main window");
+    crate::gentle::window_shown();
     if let Some(view) = VIEW.lock().unwrap().as_mut() {
         view.done = true;
     }

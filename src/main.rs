@@ -25,6 +25,7 @@ mod chests;
 mod config;
 mod external;
 mod game;
+mod gentle;
 mod goals;
 mod hunt;
 mod kick;
@@ -46,6 +47,7 @@ mod streams_only;
 mod heavy;
 mod logins;
 mod prey;
+mod pending;
 mod redeem;
 mod resources;
 mod runtime;
@@ -139,9 +141,9 @@ struct AppState {
     log: HashMap<u8, std::collections::VecDeque<(i64, String)>>,
     /// The game's session numbers per account (see game-watch.js), for the panel.
     game_stats: HashMap<u8, serde_json::Value>,
-    /// A redeem just went through for this account and platform: in goals mode it waits for
-    /// the game to report the new time before buying again (see `bonus_now`).
-    redeemed: HashMap<(u8, Platform), std::time::Instant>,
+    /// Redeems of each account and platform the game hasn't counted yet (see pending.rs):
+    /// goals mode counts their hours already, and one never counted is told to the player.
+    pending: HashMap<(u8, Platform), Vec<pending::Redeem>>,
     /// Whether each account is logged in on each platform (from its cookies; see logins.rs).
     logins: HashMap<(u8, Platform), bool>,
     /// Pages opened by a "Log in" button (see logins.rs): they close once the account is in.
@@ -266,6 +268,8 @@ struct StateView {
     checks_down: HashMap<Platform, CheckDown>,
     /// Accounts whose Twitch chests are paused because Twitch refuses them (see chests.rs).
     chests_paused: Vec<u8>,
+    /// Gentle start: saved streams still reopening behind the window, (opened, total).
+    opening: Option<(usize, usize)>,
     /// Each account's hunt report (see game-watch.js and `mark_hunting`), for economy mode's
     /// screen: only while it's on, since it changes every 30 s.
     hunts: HashMap<u8, serde_json::Value>,
@@ -461,6 +465,7 @@ fn state_view(state: &AppState) -> StateView {
         game_issues: game::issues(state),
         prey_pending: prey::pendings(state),
         checks_down: state.checks_down.clone(),
+        opening: gentle::opening(),
         chests_paused: state.chests.paused(state.config.slots.iter().filter(|s| !s.game_only).map(|s| s.id)),
         hunts: if state.config.economy { state.game_stats.clone() } else { HashMap::new() },
         sprites: if state.config.economy { state.sprites.clone() } else { HashMap::new() },
@@ -1134,6 +1139,7 @@ fn create_slot_webview(app: &AppHandle, slot: &SlotConfig) -> tauri::Result<()> 
         .on_page_load(move |_, payload| {
             if payload.event() == PageLoadEvent::Finished {
                 splash::game_loaded(&load_app, id);
+                gentle::game_loaded(&load_app, id);
                 // A game (re)loaded: asleep or awake as before (the script waits until the
                 // game is ready).
                 if payload.url().host_str() == Some("pokeidle.io") {
@@ -1600,21 +1606,25 @@ fn create_page(
             if let Some(keys) = title.strip_prefix("[multiview-key] ") {
                 shortcut_from_page(&title_app, keys);
             } else if let Some(message) = title.strip_prefix("[multiview] ") {
-                println!("[auto] {}: {message}", webview.label());
+                // The channel goes into app.log too: the page label alone can't say later on
+                // which channel a redeem was made.
+                let channel = channels::channel_from_url(&webview.url().unwrap_or_else(|_| "about:blank".parse().unwrap()))
+                    .map(|c| format!("{} {}: ", c.platform.name(), c.login))
+                    .unwrap_or_default();
+                println!("[auto] {} ({}): {message}", webview.label(), channel.trim_end_matches(": "));
                 // Into the account's log, leaving out routine "not enough points" answers.
                 let worth = ["redeemed", "chest claimed", "chest refused", "error", "no "].iter().any(|w| message.contains(w));
                 if worth {
-                    let channel = channels::channel_from_url(&webview.url().unwrap_or_else(|_| "about:blank".parse().unwrap()))
-                        .map(|c| format!("{} {}: ", c.platform.name(), c.login))
-                        .unwrap_or_default();
                     // "Twitch x: Twitch visit: chest claimed" reads better as "Twitch x: chest claimed".
                     let message = message.split_once("visit: ").map_or(message, |(_, rest)| rest);
                     let state = title_app.state::<Mutex<AppState>>();
                     let mut state = state.lock().unwrap();
                     log_event(&mut state, id, format!("{channel}{message}"));
-                    // Goals mode waits for the game's new time before buying again.
-                    if message.contains("redeemed ") {
-                        state.redeemed.insert((id, platform), std::time::Instant::now());
+                    // Kept until the game counts it (goals mode adds its hours meanwhile).
+                    if let Some((bonus, hours, reward)) = pending::parse(message) {
+                        let what = format!("{channel}{reward}");
+                        let redeem = pending::Redeem { at: now_ms(), bonus, hours, what };
+                        state.pending.entry((id, platform)).or_default().push(redeem);
                     }
                 }
             } else if let Some(json) = title.strip_prefix("[multiview-points] ") {
@@ -1749,9 +1759,37 @@ fn remember_panels_with(app: &AppHandle, ask_pages: bool) {
 /// Set once the streams saved at the last exit are open again (see `restore_panels`).
 static RESTORED: AtomicBool = AtomicBool::new(false);
 
+/// Gentle start (gentle.rs): opens slot `id`'s game page (on the main thread). False when it
+/// couldn't, so the next one goes on.
+fn open_slot_game(app: &AppHandle, id: u8) -> bool {
+    let slot = app.state::<Mutex<AppState>>().lock().unwrap().config.slots.iter().find(|s| s.id == id).cloned();
+    let Some(slot) = slot else { return false };
+    match create_slot_webview(app, &slot) {
+        Ok(()) => {
+            if let Err(e) = apply_layout(app) {
+                eprintln!("[layout] {e}");
+            }
+            true
+        }
+        Err(e) => {
+            eprintln!("[slot] slot {id}: could not open its page: {e}");
+            splash::game_loaded(app, id);
+            false
+        }
+    }
+}
+
+/// Gentle start: the saved streams reopen once every game has loaded.
+fn restore_saved_streams(app: &AppHandle) {
+    let slots = app.state::<Mutex<AppState>>().lock().unwrap().config.slots.clone();
+    restore_panels(app, &slots);
+}
+
 /// Reopens the streams saved at the last exit, in the background. One page at a time on the
 /// main thread with a pause between them, so the window (and the loading screen's progress)
-/// keeps updating instead of freezing until all of them exist.
+/// keeps updating instead of freezing until all of them exist. In gentle start (gentle.rs) Kick
+/// comes first (it pays per live), each page waits while the PC is busy, and the window, shown
+/// by then, gets each one as it opens.
 fn restore_panels(app: &AppHandle, slots: &[SlotConfig]) {
     let mut pages: Vec<(u8, Platform, String)> = Vec::new();
     for slot in slots {
@@ -1766,17 +1804,33 @@ fn restore_panels(app: &AppHandle, slots: &[SlotConfig]) {
             pages.push((slot.id, saved.platform, url));
         }
     }
+    if gentle::active() {
+        pages.sort_by_key(|(_, platform, _)| *platform != Platform::Kick);
+    }
     let total = pages.len();
     splash::streams_progress(app, 0, total);
+    gentle::streams_progress(0, total);
     let app = app.clone();
     std::thread::spawn(move || {
         for (done, (id, platform, url)) in pages.into_iter().enumerate() {
+            if done > 0 {
+                gentle::pace_stream();
+            }
             let (tx, rx) = std::sync::mpsc::channel();
             let main = app.clone();
             let _ = app.run_on_main_thread(move || {
                 match create_page(&main, id, platform, &url, true) {
                     Ok(_) => println!("[panel] slot {id}: resumed {url}"),
                     Err(e) => eprintln!("[panel] slot {id}: could not resume {url}: {e}"),
+                }
+                gentle::streams_progress(done + 1, total);
+                // Opening slowly behind the shown window: each page goes in place now.
+                if gentle::opening().is_some() {
+                    if let Err(e) = apply_layout(&main) {
+                        eprintln!("[layout] {e}");
+                    }
+                    let state = main.state::<Mutex<AppState>>();
+                    publish(&main, &state.lock().unwrap());
                 }
                 let _ = tx.send(());
             });
@@ -1796,6 +1850,7 @@ fn restore_panels(app: &AppHandle, slots: &[SlotConfig]) {
             tray::set_tooltip(&main, &state.panels, state.config.language);
             power::set_keep_awake(&main, state.config.keep_awake && any_pages(&state));
         });
+        gentle::streams_done();
         RESTORED.store(true, Ordering::SeqCst);
     });
 }
@@ -2117,7 +2172,7 @@ fn forget_game(state: &mut AppState, id: u8) {
     state.vote.remove(&id);
     state.linked.retain(|(slot, _), _| *slot != id);
     state.bonus_ends.retain(|(slot, _), _| *slot != id);
-    state.redeemed.retain(|(slot, _), _| *slot != id);
+    state.pending.retain(|(slot, _), _| *slot != id);
 }
 
 /// Everything the app knows about slot `id` beyond its config: a slot closed and opened again
@@ -2478,6 +2533,8 @@ struct Settings {
     auto_reload_minutes: u32,
     light_kick_background: bool,
     kick_daily: bool,
+    #[serde(default)]
+    gentle_start: bool,
 }
 
 #[tauri::command]
@@ -2490,6 +2547,7 @@ fn get_settings(state: tauri::State<'_, Mutex<AppState>>) -> Settings {
         auto_reload_minutes: config.auto_reload_minutes,
         light_kick_background: config.light_kick_background,
         kick_daily: config.kick_daily,
+        gentle_start: config.gentle_start,
     }
 }
 
@@ -2505,6 +2563,7 @@ fn set_settings(app: AppHandle, settings: Settings) {
         state.config.auto_reload_minutes = settings.auto_reload_minutes;
         state.config.light_kick_background = settings.light_kick_background;
         state.config.kick_daily = settings.kick_daily;
+        state.config.gentle_start = settings.gentle_start;
         state.config = state.config.clone().normalized();
         save_and_publish(&app, &state);
         // The Kick pages running in the background, if the light page was just turned on/off.
@@ -2622,6 +2681,7 @@ fn start_stream_manager(app: AppHandle) {
                 save_and_publish(&app, &state.lock().unwrap());
             }
             let _ = app.emit_to("settings", "automation", automation_view(&app));
+            check_lost_redeems(&app);
             redeem_kick_bonuses(&app);
             request_kick_points(&app);
             claim_kick_daily(&app);
@@ -3584,16 +3644,13 @@ fn background_channel_pages(app: &AppHandle, platform: Platform, all: bool) -> V
     out
 }
 
-/// After a redeem, goals mode waits this long at most for the game to report the new time.
-const REDEEM_SETTLE: std::time::Duration = std::time::Duration::from_secs(180);
-
 /// The bonus an account's points buy now on `platform` (see redeem::bonus_now), with the times
-/// this platform's bonuses have left. They count as unknown until the game reports them, and
-/// for a while after a redeem, until the game reports the new time.
+/// this platform's bonuses have left, counting the redeems the game hasn't counted yet (it takes
+/// up to half an hour on Kick). They count as unknown until the game reports them.
 fn bonus_now(state: &AppState, slot: &SlotConfig, platform: Platform) -> Option<Bonus> {
-    let settling = state.redeemed.get(&(slot.id, platform)).is_some_and(|at| at.elapsed() < REDEEM_SETTLE);
-    let ends = state.bonus_ends.get(&(slot.id, platform)).filter(|_| !settling);
     let now = now_ms();
+    let waiting = state.pending.get(&(slot.id, platform)).map_or(&[][..], |p| p.as_slice());
+    let ends = state.bonus_ends.get(&(slot.id, platform)).map(|ends| pending::with_pending(*ends, waiting, now));
     let hours_left = ends.map(|ends| {
         move |bonus: Bonus| {
             let end = match bonus {
@@ -3605,6 +3662,33 @@ fn bonus_now(state: &AppState, slot: &SlotConfig, platform: Platform) -> Option<
         }
     });
     redeem::bonus_now(slot, platform, hours_left.as_ref().map(|f| f as &dyn Fn(Bonus) -> f64))
+}
+
+/// Tells the player about redeems the game still hasn't counted after pending::LIMIT_MS: the
+/// points were spent and no bonus came. They stop counting in goals mode, which buys again.
+fn check_lost_redeems(app: &AppHandle) {
+    let state = app.state::<Mutex<AppState>>();
+    let mut state = state.lock().unwrap();
+    let now = now_ms();
+    let mut lost = Vec::new();
+    for (&(id, _), waiting) in state.pending.iter_mut() {
+        lost.extend(pending::expired(waiting, now).into_iter().map(|r| (id, r)));
+    }
+    if lost.is_empty() {
+        return;
+    }
+    for (id, redeem) in lost {
+        let mins = (now - redeem.at) / 60_000;
+        let (channel, reward) = redeem.what.split_once(": ").unwrap_or(("", &redeem.what));
+        let text = if channel.is_empty() {
+            format!("The game didn't count the redeem of {reward} ({mins} min ago)")
+        } else {
+            format!("{channel}: the game didn't count the redeem of {reward} ({mins} min ago)")
+        };
+        println!("[bonus] slot {id}: {text}");
+        log_event(&mut state, id, text);
+    }
+    publish(app, &state);
 }
 
 /// Asks the live Kick pages of accounts that redeem to buy their bonus if the points are
@@ -4027,6 +4111,23 @@ impl BonusEnds {
         let shift = |t: i64| if t > 0 { t - offset } else { 0 };
         BonusEnds { xp: shift(self.xp), capture: shift(self.capture), lure: shift(self.lure) }
     }
+
+    /// For the log: the time left on each bonus at `now` (ms), e.g. "xp 1h05m, capture -, lure -".
+    /// With the log line's own time it gives when each one ends, so a redeem the game never
+    /// counted shows up as a time that didn't grow.
+    fn describe(self, now: i64) -> String {
+        let left = |end: i64| {
+            let mins = (end - now + 59_999).div_euclid(60_000);
+            if end <= 0 || mins <= 0 {
+                "-".to_string()
+            } else if mins >= 60 {
+                format!("{}h{:02}m", mins / 60, mins % 60)
+            } else {
+                format!("{mins}m")
+            }
+        };
+        format!("xp {}, capture {}, lure {}", left(self.xp), left(self.capture), left(self.lure))
+    }
 }
 
 /// An account's running bonuses per platform, for the slot header and the settings.
@@ -4054,6 +4155,14 @@ mod bonus_tests {
         assert_eq!(local, BonusEnds { xp: 1_000_000_000, capture: 0, lure: 2_000_000_000 });
         // Unknown server time: kept as is.
         assert_eq!(server.to_local(0, 500_000_000), server);
+    }
+
+    #[test]
+    fn bonus_time_left_reads_in_the_log() {
+        let now = 1_000_000_000;
+        let ends = BonusEnds { xp: now + 65 * 60_000, capture: now + 30_000, lure: now - 1 };
+        assert_eq!(ends.describe(now), "xp 1h05m, capture 1m, lure -");
+        assert_eq!(BonusEnds::default().describe(now), "xp -, capture -, lure -");
     }
 }
 
@@ -4115,11 +4224,25 @@ fn game_reported(app: &AppHandle, id: u8, json: &str) {
         if !report.channels.is_empty() {
             state.partners.insert(report.platform, report.channels.clone());
         }
-        let ends = report.bonus.to_local(report.now, now_ms());
-        let bonus_changed = state.bonus_ends.insert((id, report.platform), ends) != Some(ends);
-        // The game counted a redeem: goals mode can decide again with the new time.
+        let now = now_ms();
+        let ends = report.bonus.to_local(report.now, now);
+        let before = state.bonus_ends.insert((id, report.platform), ends);
+        let bonus_changed = before != Some(ends);
+        // Each change of the game's bonus times goes to the log, to check later that every
+        // redeem was counted (the game takes from a few minutes to half an hour for Kick's).
         if bonus_changed {
-            state.redeemed.remove(&(id, report.platform));
+            let was = before.map_or("unknown".to_string(), |b| b.describe(now));
+            println!("[bonus] slot {id}: {} bonus now {} (was {was})", report.platform.name(), ends.describe(now));
+        }
+        // The redeems the new time accounts for are counted. (With no earlier time, as on the
+        // first report after a start, what was added can't be told: they keep waiting.)
+        if let (true, Some(before)) = (bonus_changed, before) {
+            if let Some(waiting) = state.pending.get_mut(&(id, report.platform)) {
+                for redeem in pending::credit(waiting, before, ends, now) {
+                    let mins = (now - redeem.at) / 60_000;
+                    println!("[bonus] slot {id}: the game counted {} after {mins} min", redeem.what);
+                }
+            }
         }
         let platform = report.platform;
         let (added, removed) = if sync_on(&state.config, platform) && !report.channels.is_empty() {
@@ -4378,6 +4501,8 @@ fn main() {
             }
             let slots = config.slots.clone();
             let geom = config.window.unwrap_or_default();
+            // Gentle start for this one (the setting, or the last start didn't finish).
+            let gentle_why = gentle::begin(&base.join("logs"), config.gentle_start);
             app.manage(Mutex::new(AppState {
                 config,
                 config_path,
@@ -4396,7 +4521,7 @@ fn main() {
                 vote: HashMap::new(),
                 log: HashMap::new(),
                 game_stats: HashMap::new(),
-                redeemed: HashMap::new(),
+                pending: HashMap::new(),
                 logins: HashMap::new(),
                 login_pages: std::collections::HashSet::new(),
                 game_conn: HashMap::new(),
@@ -4424,12 +4549,18 @@ fn main() {
                 .inner_size(geom.width.max(640.0), geom.height.max(400.0))
                 .min_inner_size(640.0, 400.0)
                 .build()?;
+            if let Some(why) = gentle_why {
+                gentle::remember(&handle, why);
+            }
             // One slot that can't open must not keep the app (and the other accounts) from
-            // starting: it's logged, and its header still comes up so it can be closed.
-            for slot in &slots {
-                if let Err(e) = create_slot_webview(&handle, slot) {
-                    eprintln!("[slot] slot {}: could not open its page: {e}", slot.id);
-                    splash::game_loaded(&handle, slot.id);
+            // starting: it's logged, and its header still comes up so it can be closed. In
+            // gentle start they open one at a time, after the toolbar (see gentle.rs).
+            if !gentle::active() {
+                for slot in &slots {
+                    if let Err(e) = create_slot_webview(&handle, slot) {
+                        eprintln!("[slot] slot {}: could not open its page: {e}", slot.id);
+                        splash::game_loaded(&handle, slot.id);
+                    }
                 }
             }
             for slot in &slots {
@@ -4460,8 +4591,14 @@ fn main() {
                 LogicalSize::new(1280.0, BAR_HEIGHT),
             )?;
             apply_layout(&handle)?;
-            // The saved streams reopen after this, in the background (see restore_panels).
-            restore_panels(&handle, &slots);
+            // The saved streams reopen after this, in the background (see restore_panels); in
+            // gentle start after the games, which open one by one.
+            if gentle::active() {
+                gentle::queue_games(&handle, slots.iter().map(|s| s.id).collect());
+            } else {
+                restore_panels(&handle, &slots);
+                gentle::watch(handle.clone());
+            }
 
             tray::create(&handle)?;
             updater::start(handle.clone());
@@ -4590,7 +4727,8 @@ fn main() {
             updater::get_update,
             updater::check_update,
             updater::install_update,
-            splash::get_splash
+            splash::get_splash,
+            splash::start_gently
         ])
         .run(tauri::generate_context!())
         .expect("error while running PokeIdle Multiview");

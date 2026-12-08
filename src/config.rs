@@ -441,6 +441,11 @@ pub struct Config {
     /// Claim Kick's Daily Reward once a day on every account (off by default).
     #[serde(default)]
     pub kick_daily: bool,
+    /// Gentle start (see gentle.rs): accounts open one at a time and the saved streams little by
+    /// little, for slower PCs. Off by default; turns itself on after a start that didn't finish,
+    /// a start that kept the CPU full, or the loading screen's "Open more slowly".
+    #[serde(default)]
+    pub gentle_start: bool,
     /// The last day (days since 1970, UTC: Kick's daily rewards reset at 00:00 UTC) each slot's
     /// Kick Daily Reward was claimed or found already claimed.
     #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
@@ -554,6 +559,7 @@ impl Default for Config {
             balances: std::collections::HashMap::new(),
             follows: std::collections::HashMap::new(),
             kick_daily: false,
+            gentle_start: false,
             kick_daily_done: std::collections::HashMap::new(),
             vote_slots: Vec::new(),
             vote_slot: None,
