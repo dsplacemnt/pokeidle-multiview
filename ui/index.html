@@ -87,7 +87,7 @@
     #team { display: inline-flex; align-items: center; justify-content: center; position: relative; }
     #team svg { width: 16px; height: 16px; display: block; }
     /* The team board is on screen (like an account chip that's showing). */
-    #team.on { color: var(--accent); background: var(--chip-active); box-shadow: inset 0 0 0 1px var(--accent); }
+    #team.on, #settings.on { color: var(--accent); background: var(--chip-active); box-shadow: inset 0 0 0 1px var(--accent); }
     /* New feature: the Pokéball glows gold (a slow pulse) until it's opened once. */
     #team.is-new { color: var(--accent); animation: team-glow 2.2s ease-in-out infinite; }
     #team.is-new svg { animation: team-glow-icon 2.2s ease-in-out infinite; }
@@ -174,7 +174,7 @@
       <button id="update" class="update" hidden></button>
       <button id="support" data-i18n-title title="Support the dev: Pix and Discord" aria-label="Support the dev"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21.2 10.6 20C5.4 15.4 2 12.4 2 8.6 2 5.5 4.4 3.2 7.4 3.2c1.7 0 3.4.8 4.6 2.1 1.2-1.3 2.9-2.1 4.6-2.1 3 0 5.4 2.3 5.4 5.4 0 3.8-3.4 6.8-8.6 11.4z"/></svg></button>
       <button id="team" class="icon" title="Team analysis: which Pokémon are worth leveling" aria-label="Team analysis"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/></svg></button>
-      <button id="settings" class="icon" data-i18n-title title="Settings">⚙</button>
+      <button id="settings" class="icon" title="Settings">⚙</button>
     </span>
     </div>
   </div>
@@ -200,16 +200,19 @@
     function render(state) {
       latest = state;
       const eco = document.getElementById('eco');
-      // ECO lights only for its own screen, not while the team board covers it.
-      eco.classList.toggle('on', !!state.economy && !state.team_view);
+      // ECO lights only for its own screen, not while the team board or Settings covers it.
+      eco.classList.toggle('on', !!state.economy && !state.team_view && !state.settings_view);
       teamBtn.classList.toggle('on', !!state.team_view);
+      const gear = document.getElementById('settings');
+      gear.classList.toggle('on', !!state.settings_view);
+      gear.title = state.settings_view ? t('Close Settings and go back to the game') : t('Settings');
       teamTitle();
       const ecoKeys = Shortcuts.keys('economy');
       eco.title = (state.economy
         ? t('Economy mode is on: the accounts keep running hidden. Click to show them again')
         : t('Economy mode: hides every account (they keep running) to save CPU, and shows a light screen with what needs you')) + (ecoKeys ? ` (${ecoKeys})` : '');
       slots.replaceChildren(...state.slots.map((slot) => {
-        const focused = state.focus === slot.id && !state.economy && !state.team_view;
+        const focused = state.focus === slot.id && !state.economy && !state.team_view && !state.settings_view;
         const b = document.createElement('button');
         const keys = Shortcuts.keys(`focus${slot.id}`);
         b.title = `${focused ? t('On screen now') : t('Show {name}', { name: slotName(slot) })}${keys ? ` (${keys})` : ''}`;
@@ -340,7 +343,7 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !addPick.hidden) showPick(false); });
     I18N.onChange(() => { if (!addPick.hidden) renderPick(); });
     document.getElementById('eco').addEventListener('click', () => invoke('set_economy', { on: !(latest && latest.economy) }).catch(showError));
-    document.getElementById('settings').addEventListener('click', () => invoke('open_settings').catch(showError));
+    document.getElementById('settings').addEventListener('click', () => invoke('set_settings_view', { on: !latest?.settings_view }).catch(showError));
     // Team analysis is new: marked until it's opened once (remembered by this page).
     const teamBtn = document.getElementById('team');
     let teamSeen = false;

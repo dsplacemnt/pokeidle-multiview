@@ -91,6 +91,7 @@ const KICK_LIGHT: &str = include_str!("../scripts/kick-light.js");
 /// and counts the same, but none of its frames are drawn (drawing them off-screen is most of what
 /// a background stream costs). kick-light.js does the same on Kick's page.
 const UNDRAWN_VIDEO: &str = "(() => { const s = document.createElement('style'); s.textContent = 'video { opacity: 0 !important; }'; (document.head || document.documentElement).appendChild(s); })();";
+const AUTO_HUNT: &str = include_str!("../scripts/auto-hunt.js");
 const GAME_WATCH: &str = include_str!("../scripts/game-watch.js");
 /// A Kick page running in the background is parked at this size (logical px) instead of its
 /// tile's: a small page lays out in Kick's compact layout and its player has fewer pixels to
@@ -106,6 +107,8 @@ struct AppState {
     /// The team board (the Pokéball on the top bar) fills the game area instead of the slots
     /// (see team.rs). Not saved: the app always starts on the games.
     team_view: bool,
+    /// Settings (⚙) fills the game area the same way; never together with the team board.
+    settings_view: bool,
     config_path: PathBuf,
     data_root: PathBuf,
     hunt_dir: Option<PathBuf>,
@@ -149,6 +152,8 @@ struct AppState {
     sprites: HashMap<u32, serde_json::Value>,
     /// Each account's daily Prey cards, as its game page reported them (see prey.rs).
     prey: HashMap<u8, (prey::Report, serde_json::Value)>,
+    /// What the automatic hunt last reported per account (hunt switching; see auto-hunt.js).
+    auto_hunt: HashMap<u8, serde_json::Value>,
     /// Platforms whose live checks all failed last time: why, as a kind (see `CheckDown`).
     checks_down: HashMap<Platform, CheckDown>,
     /// Whether Twitch is refusing the bonus chests, and which accounts wait (see chests.rs).
@@ -249,6 +254,8 @@ struct StateView {
     economy: bool,
     /// The team board fills the game area (see team.rs).
     team_view: bool,
+    /// Settings fills the game area.
+    settings_view: bool,
     /// Which accounts are logged in on Twitch and Kick: slot → platform → logged in.
     logins: HashMap<u8, HashMap<Platform, bool>>,
     /// Accounts whose game dropped out (logged in elsewhere, disconnected, no session): slot → text.
@@ -449,6 +456,7 @@ fn state_view(state: &AppState) -> StateView {
         focus_panel: state.config.focus_panel,
         economy: state.config.economy,
         team_view: state.team_view,
+        settings_view: state.settings_view,
         logins: logins::view(state),
         game_issues: game::issues(state),
         prey_pending: prey::pendings(state),
@@ -467,7 +475,22 @@ fn state_view(state: &AppState) -> StateView {
 }
 
 fn toolbar_hidden(state: &AppState) -> bool {
-    state.config.toolbar_hidden && !state.config.slots.is_empty() && !state.config.economy && !state.team_view
+    state.config.toolbar_hidden && !state.config.slots.is_empty() && !state.config.economy && !state.board_on()
+}
+
+impl AppState {
+    /// The team board or Settings is in the games' place.
+    fn board_on(&self) -> bool {
+        self.team_view || self.settings_view
+    }
+
+    /// Both go away; true if one was on screen.
+    fn close_boards(&mut self) -> bool {
+        let was = self.board_on();
+        self.team_view = false;
+        self.settings_view = false;
+        was
+    }
 }
 
 fn save_and_publish(app: &AppHandle, state: &AppState) {
@@ -645,7 +668,7 @@ fn set_language(app: AppHandle, lang: config::Language) {
         "toolbar".to_string(),
         FOCUS_PANEL.to_string(),
         REST_PAGE.to_string(),
-        "settings".to_string(),
+        SETTINGS_PAGE.to_string(),
         "support".to_string(),
         "whatsnew".to_string(),
         team::PAGE.to_string(),
@@ -662,16 +685,9 @@ fn set_language(app: AppHandle, lang: config::Language) {
         let _ = app.emit_to(page.as_str(), "language", lang);
     }
     tray::set_language(&app);
-    if let Some(w) = app.get_webview_window("settings") {
-        let _ = w.set_title(settings_title(lang));
-    }
     if let Some(w) = app.get_webview_window("support") {
         let _ = w.set_title(support::title(lang));
     }
-}
-
-fn settings_title(lang: config::Language) -> &'static str {
-    lang.pick("Settings — PokeIdle Multiview", "Configurações — PokeIdle Multiview", "Configuración — PokeIdle Multiview")
 }
 
 /// The ▤ button: shows or hides the stats panel of a fullscreen slot (saved).
@@ -725,23 +741,25 @@ fn focus_panel_on(config: &Config) -> bool {
 
 /// The rest screen of economy mode (local page), over the whole game area.
 const REST_PAGE: &str = "rest";
+/// Settings (local page), over the whole game area like the team board.
+const SETTINGS_PAGE: &str = "settings";
 
 fn current_layout(app: &AppHandle) -> tauri::Result<layout::Layout> {
     let mut area = game_area(app)?;
-    let (config, team_view) = {
+    let (config, board) = {
         let state = app.state::<Mutex<AppState>>();
         let state = state.lock().unwrap();
-        (state.config.clone(), state.team_view)
+        (state.config.clone(), state.board_on())
     };
     // Single focus: the slot leaves room for the stats panel at the right, right next to it
     // (no gap), so the header's accent line runs straight into the panel's accent border.
     if focus_panel_on(&config) {
         area.w = (area.w - FOCUS_PANEL_W).max(0.0);
     }
-    // Economy mode or the team board: no tiles at all, so every slot is hidden (and keeps
+    // Economy mode, the team board or Settings: no tiles at all, so every slot is hidden (and keeps
     // running).
     let ids: Vec<u8> =
-        if config.economy || team_view { Vec::new() } else { config.slots.iter().map(|s| s.id).collect() };
+        if config.economy || board { Vec::new() } else { config.slots.iter().map(|s| s.id).collect() };
     Ok(layout::compute(area, &ids, config.focus))
 }
 
@@ -804,10 +822,10 @@ fn layout_plan(app: &AppHandle) -> tauri::Result<Vec<(String, Placement)>> {
         },
     ));
     // The stats panel of a fullscreen slot, at the right of the game area.
-    let (panel_on, economy, team_view) = {
+    let (panel_on, economy, team_view, settings_view) = {
         let state = app.state::<Mutex<AppState>>();
         let state = state.lock().unwrap();
-        (focus_panel_on(&state.config) && !state.team_view, state.config.economy, state.team_view)
+        (focus_panel_on(&state.config) && !state.board_on(), state.config.economy, state.team_view, state.settings_view)
     };
     plan.push((
         FOCUS_PANEL.to_string(),
@@ -818,9 +836,10 @@ fn layout_plan(app: &AppHandle) -> tauri::Result<Vec<(String, Placement)>> {
             Placement::Hide(None)
         },
     ));
-    // Economy mode's rest screen, or the team board over it (closing the board goes back to it).
-    plan.push((REST_PAGE.to_string(), if economy && !team_view { Placement::Show(area) } else { Placement::Hide(None) }));
+    // Economy mode's rest screen, or the team board or Settings over it (closing goes back to it).
+    plan.push((REST_PAGE.to_string(), if economy && !team_view && !settings_view { Placement::Show(area) } else { Placement::Hide(None) }));
     plan.push((team::PAGE.to_string(), if team_view { Placement::Show(area) } else { Placement::Hide(None) }));
+    plan.push((SETTINGS_PAGE.to_string(), if settings_view { Placement::Show(area) } else { Placement::Hide(None) }));
     let (panels, ids, light_kick, visiting) = {
         let state = app.state::<Mutex<AppState>>();
         let state = state.lock().unwrap();
@@ -1119,6 +1138,7 @@ fn create_slot_webview(app: &AppHandle, slot: &SlotConfig) -> tauri::Result<()> 
                 // game is ready).
                 if payload.url().host_str() == Some("pokeidle.io") {
                     sleeping::page_loaded(&load_app, id);
+                    sync_auto_hunt(&load_app, id, false);
                 }
             }
         })
@@ -1145,6 +1165,8 @@ fn create_slot_webview(app: &AppHandle, slot: &SlotConfig) -> tauri::Result<()> 
                 game::mons_reported(&title_app, id, json);
             } else if let Some(json) = title.strip_prefix("[multiview-eco] ") {
                 sleeping::reported(id, json);
+            } else if let Some(json) = title.strip_prefix("[multiview-hunt] ") {
+                auto_hunt_reported(&title_app, id, json);
             }
         })
         .on_navigation(move |url| {
@@ -1172,6 +1194,7 @@ fn create_slot_webview(app: &AppHandle, slot: &SlotConfig) -> tauri::Result<()> 
             .initialization_script(DESKTOP_LAYOUT)
             // Listens to the game's own state messages for its Kick/Twitch partner channels and
             // the account's link status; it reports through a brief title change.
+            .initialization_script(AUTO_HUNT)
             .initialization_script(format!("{}
 {GAME_WATCH}", kick::REPORT))
     };
@@ -1967,7 +1990,7 @@ async fn add_slot(app: AppHandle, mode: Option<SlotMode>) -> Result<u8, String> 
         // The new account shows (it's the one the player wants to set up).
         state.config.focus = Some(id);
         state.config.economy = false;
-        state.team_view = false;
+        state.close_boards();
         slot
     };
     // Nor the Pokémon list of the account that was in it.
@@ -2090,6 +2113,7 @@ fn forget_game(state: &mut AppState, id: u8) {
     game::forget(state, id);
     state.game_stats.remove(&id);
     state.prey.remove(&id);
+    state.auto_hunt.remove(&id);
     state.vote.remove(&id);
     state.linked.retain(|(slot, _), _| *slot != id);
     state.bonus_ends.retain(|(slot, _), _| *slot != id);
@@ -2254,11 +2278,11 @@ fn show_slot(app: &AppHandle, id: u8) {
         if !state.config.slots.iter().any(|s| s.id == id) {
             return;
         }
-        if state.config.focus == Some(id) && !state.config.economy && !state.team_view {
+        if state.config.focus == Some(id) && !state.config.economy && !state.board_on() {
             return;
         }
-        // The team board closes: the account the player picked shows.
-        state.team_view = false;
+        // The team board or Settings closes: the account the player picked shows.
+        state.close_boards();
         if state.config.economy {
             state.config.economy = false;
             println!("[economy] off: slot {id} shows");
@@ -2272,7 +2296,7 @@ fn show_slot(app: &AppHandle, id: u8) {
     save_and_publish(app, &state.lock().unwrap());
 }
 
-/// Closes the window of the page that asks (settings, patch notes): the page's own
+/// Closes the window of the page that asks (patch notes): the page's own
 /// window.close() only blanks the webview and leaves the window open.
 #[tauri::command]
 async fn close_window(window: tauri::Window) -> Result<(), String> {
@@ -2305,8 +2329,8 @@ fn set_economy_mode(app: &AppHandle, on: bool) {
     {
         let state = app.state::<Mutex<AppState>>();
         let mut state = state.lock().unwrap();
-        // ECO on the team board: the board closes either way (to the rest screen or the game).
-        let board = std::mem::replace(&mut state.team_view, false);
+        // ECO on the team board or Settings: it closes either way (to the rest screen or the game).
+        let board = state.close_boards();
         if state.config.economy == on && !board {
             return;
         }
@@ -2335,6 +2359,58 @@ pub(crate) fn sync_game_economy(app: &AppHandle, id: u8, on: bool) {
             eprintln!("[economy] slot {id}: could not reach the game's battery saver: {e}");
         }
     }
+}
+
+/// Tells slot `id`'s game page whether (and from which %) to switch hunts by itself. `fresh`:
+/// the player just changed it, so a hunt they had picked by hand no longer holds.
+fn sync_auto_hunt(app: &AppHandle, id: u8, fresh: bool) {
+    let cfg = {
+        let state = app.state::<Mutex<AppState>>();
+        let state = state.lock().unwrap();
+        state.config.slots.iter().find(|s| s.id == id && !s.streams_only).and_then(|s| s.auto_hunt)
+    };
+    // Never set up: the page does nothing by default.
+    let Some(cfg) = cfg else { return };
+    if let Some(game) = app.get_webview(&slot_label(id)) {
+        let json = serde_json::to_string(&cfg).unwrap_or_else(|_| "null".into());
+        if let Err(e) = game.eval(format!("window.__multiviewHunt?.({json}, {fresh})")) {
+            eprintln!("[hunt] slot {id}: could not reach the game page: {e}");
+        }
+    }
+}
+
+/// The automatic hunt of slot `id` reported what it's doing; Settings shows it.
+fn auto_hunt_reported(app: &AppHandle, id: u8, json: &str) {
+    let Ok(now) = serde_json::from_str::<serde_json::Value>(json) else { return };
+    println!("[hunt] slot {id}: {now}");
+    {
+        let state = app.state::<Mutex<AppState>>();
+        let mut state = state.lock().unwrap();
+        // One line per switch in the account's log, when it's really there.
+        let was = state.auto_hunt.get(&id).is_some_and(|v| v["status"] == "switching");
+        if let Some(hunt) = now["hunt"].as_str().filter(|_| was && now["status"] == "there") {
+            log_event(&mut state, id, format!("Automatic hunt: went to {hunt}"));
+        }
+        state.auto_hunt.insert(id, now);
+        publish(app, &state);
+    }
+    let _ = app.emit_to(SETTINGS_PAGE, "automation", automation_view(app));
+}
+
+/// The automatic hunt of one account, from ⚙ → Automations.
+#[tauri::command]
+fn set_auto_hunt(app: AppHandle, id: u8, auto_hunt: config::AutoHunt) -> AutomationView {
+    let view = automation_changed(&app, |state| {
+        if let Some(slot) = state.config.slots.iter_mut().find(|s| s.id == id && !s.streams_only) {
+            slot.auto_hunt = Some(match slot.auto_hunt {
+                Some(now) => now.changed(auto_hunt),
+                None => auto_hunt.clamped(),
+            });
+            state.auto_hunt.remove(&id);
+        }
+    });
+    sync_auto_hunt(&app, id, true);
+    view
 }
 
 fn toggle_economy(app: &AppHandle) {
@@ -2392,7 +2468,7 @@ fn set_toolbar_hidden(app: AppHandle, hidden: bool) {
     save_and_publish(&app, &state.lock().unwrap());
 }
 
-// ---------------------------------------------------------------- settings window
+// ---------------------------------------------------------------- settings
 
 #[derive(Serialize, serde::Deserialize, Clone)]
 struct Settings {
@@ -2474,37 +2550,19 @@ fn centered_over(main: &tauri::Window, w: f64, h: f64) -> Option<(f64, f64)> {
     .flatten()
 }
 
-// Async: creates a window.
+/// ⚙ on the top bar (and the page's own ✕/Esc): Settings fills the game area in the main window,
+/// or goes away, like the team board (team.rs), which it replaces. Its page is made the first
+/// time and kept hidden after. Async: it may create a webview (see add_slot).
 #[tauri::command]
-async fn open_settings(app: AppHandle) -> Result<(), String> {
-    if let Some(existing) = app.get_webview_window("settings") {
-        let _ = existing.unminimize();
-        return existing.set_focus().map_err(|e| e.to_string());
-    }
-    let main = app.get_window("main").ok_or("No window")?;
-    // Tabs (General · Channels · Accounts · About): room for two account cards side by side.
-    let (w, h) = (1180.0, 820.0);
-    let lang = app.state::<Mutex<AppState>>().lock().unwrap().config.language;
-    let builder =
-        tauri::WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
-            .title(settings_title(lang))
-            .inner_size(w, h);
-    let builder = match centered_over(&main, w, h) {
-        Some((x, y)) => builder.position(x, y),
-        None => builder.center(),
-    };
-    let builder = match local_args() {
-        Some(args) => builder.additional_browser_args(args),
-        None => builder,
-    };
-    builder
-        .resizable(true)
-        .min_inner_size(720.0, 520.0)
-        .minimizable(false)
-        .maximizable(false)
-        // Owned by the main window: stays in front of it and closes with it.
-        .owner_raw(main.hwnd().map_err(|e| e.to_string())?)
-        .build()
+async fn set_settings_view(app: AppHandle, on: bool) -> Result<(), String> {
+    if on && app.get_webview(SETTINGS_PAGE).is_none() {
+        let main = app.get_window("main").ok_or("No window")?;
+        main.add_child(
+            local_page(SETTINGS_PAGE, "settings.html".into()),
+            LogicalPosition::new(0.0, BAR_HEIGHT),
+            LogicalSize::new(1.0, 1.0),
+        )
+        .and_then(|page| page.hide())
         .map_err(|e| {
             let e = e.to_string();
             runtime::page_failed(&app, &e);
@@ -2516,6 +2574,26 @@ async fn open_settings(app: AppHandle) -> Result<(), String> {
                 e
             }
         })?;
+    }
+    {
+        let state = app.state::<Mutex<AppState>>();
+        let mut state = state.lock().unwrap();
+        if state.settings_view == on {
+            return Ok(());
+        }
+        state.settings_view = on;
+        if on {
+            state.team_view = false;
+        }
+        println!("[settings] {}", if on { "shown" } else { "closed" });
+    }
+    apply_layout(&app).map_err(|e| e.to_string())?;
+    // Shown again: what each account is doing is read anew.
+    if on {
+        let _ = app.emit_to(SETTINGS_PAGE, "automation", automation_view(&app));
+    }
+    let state = app.state::<Mutex<AppState>>();
+    publish(&app, &state.lock().unwrap());
     Ok(())
 }
 
@@ -3701,6 +3779,11 @@ struct BonusSlotView {
     streams_only: bool,
     /// Game only: no streams here, so nothing is redeemed.
     game_only: bool,
+    auto_hunt: Option<config::AutoHunt>,
+    /// What the automatic hunt is doing ({status, mode, hunt}).
+    auto_hunt_now: Option<serde_json::Value>,
+    /// The account's XP bonus ({tr, pk}, %), as the game page last reported it.
+    xp_bonus: Option<serde_json::Value>,
 }
 
 #[derive(Serialize, Clone, Copy, Default, Debug)]
@@ -3860,6 +3943,9 @@ fn automation_view(app: &AppHandle) -> AutomationView {
                 },
                 streams_only: s.streams_only,
                 game_only: s.game_only,
+                auto_hunt: s.auto_hunt,
+                auto_hunt_now: state.auto_hunt.get(&s.id).cloned(),
+                xp_bonus: state.game_stats.get(&s.id).and_then(|g| g.get("boosts")?.get("xp").cloned()),
             })
             .collect(),
     }
@@ -4316,9 +4402,11 @@ fn main() {
                 game_conn: HashMap::new(),
                 sprites: HashMap::new(),
                 prey: HashMap::new(),
+                auto_hunt: HashMap::new(),
                 checks_down: HashMap::new(),
                 chests: chests::Chests::default(),
                 team_view: false,
+                settings_view: false,
             }));
             // Games out of sight fall asleep (and wake when they show).
             sleeping::start(&handle);
@@ -4450,6 +4538,7 @@ fn main() {
             add_slot,
             close_slot,
             set_slot_mode,
+            set_auto_hunt,
             reload_slot,
             toggle_panel,
             show_page,
@@ -4469,7 +4558,7 @@ fn main() {
             set_toolbar_hidden,
             get_settings,
             set_settings,
-            open_settings,
+            set_settings_view,
             get_automation,
             set_priority,
             set_twitch_lives,

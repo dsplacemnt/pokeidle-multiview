@@ -2,8 +2,9 @@
 // its WebSocket ({"t":"estado","estado":{…}}), including, for Kick and Twitch, the game's
 // official partner channels ("oficiais": slug/login, aoVivo, ativo), whether this account has
 // that platform linked ("vinculado") and when its bonuses from that platform end ("bonus":
-// xp/captura/shiny, server time in ms). This listens to those messages (it never sends
-// anything) and tells the app when one of them changes, through a brief title change:
+// xp/captura/shiny, server time in ms). This listens to those messages (it only sends
+// something when the player turns the automatic hunt on) and tells the app when one of them
+// changes, through a brief title change:
 // "[multiview-game] {"platform":"kick","channels":[…],"linked":true}".
 (() => {
   const Native = window.WebSocket;
@@ -705,6 +706,25 @@
     return { xp, list };
   }
 
+  // The automatic hunt (auto-hunt.js): the only thing here that sends something to the game, and
+  // only when the player turned it on for this account. window.__multiviewHunt(cfg, fresh) is
+  // how the app sets it; it answers "[multiview-hunt] {…}".
+  // The game's Outlands ({ tier, rotulo, nivel }): they come with the welcome.
+  let outlandTiers = [];
+  const autoHunt = window.__multiviewHuntSetup?.({
+    xp: () => boosts().xp,
+    now: () => Date.now() + serverOffset,
+    tiers: () => outlandTiers,
+    send: (message) => {
+      if (!current || current.readyState !== 1) return false;
+      current.send(JSON.stringify(message));
+      return true;
+    },
+    report: (status) => send(`[multiview-hunt] ${JSON.stringify(status)}`),
+  });
+  delete window.__multiviewHuntSetup;
+  if (autoHunt) window.__multiviewHunt = autoHunt.set;
+
   function inspect(data) {
     if (typeof data !== 'string') return;
     const battle = data.includes('"batalha"');
@@ -736,12 +756,20 @@
       ballCatalog = new Map(message.catalogoBolas.map((x) => [Number(x.id), { name: x.nome || x.name, price: Number(x.priceGold) || 0 }]));
     }
     if (message.t === 'batalha' && Array.isArray(message.ev)) {
+      // The game's wait until the next hunt switch.
+      for (const e of message.ev) if (e && e.k === 'hunt' && e.trocaLivreEm) autoHunt?.freeAt(e.trocaLivreEm);
       onBattle(message.ev);
       return;
+    }
+    if (message.t === 'welcome') {
+      if (Array.isArray(message.outlandTiers)) outlandTiers = message.outlandTiers;
+      // Not sent: the game's own page uses this list then.
+      else import('/shared/outland-tiers.mjs').then((m) => { outlandTiers = m.OUTLAND_TIERS || []; }, () => {});
     }
     if (message.t === 'welcome') welcomeKeys = Object.keys(message).filter((k) => k !== 'estado');
     const state = message.estado;
     if (!state) return;
+    autoHunt?.state();
     onState(state, message.t === 'welcome' || !!state.cheio);
     const locked = state.automation?.pokemonTravado;
     if (Array.isArray(locked)) collection = locked.map(Number).filter(Number.isFinite);

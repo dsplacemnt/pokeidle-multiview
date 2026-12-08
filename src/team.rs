@@ -53,6 +53,9 @@ pub async fn set_team_view(app: AppHandle, on: bool) -> Result<(), String> {
             return Ok(());
         }
         state.team_view = on;
+        if on {
+            state.settings_view = false;
+        }
         println!("[team] board {}", if on { "shown" } else { "closed" });
     }
     crate::apply_layout(&app).map_err(|e| e.to_string())?;

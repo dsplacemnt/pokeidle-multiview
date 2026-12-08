@@ -14,13 +14,20 @@
     /* Tabs: General · Channels · Accounts · Shortcuts · About. One pane shows at a time and scrolls on its
        own; the header (tabs, "saved", the ⚠ count) stays. */
     body { display: flex; flex-direction: column; overflow: hidden; }
-    header { display: flex; align-items: center; gap: 18px; padding: 16px 24px 14px; flex: none; }
+    /* No room for one row: the tabs get their own, so ✕ stays in the corner. */
+    @media (max-width: 1100px) { header .tabs { order: 1; width: 100%; box-sizing: border-box; } header .tabs button { flex: 1 1 auto; } }
+    @media (max-width: 760px) { header .tabs button { padding-left: 6px; padding-right: 6px; font-size: 12px; white-space: nowrap; } }
+    /* One centred column, up to 1600 px, in the main window. */
+    body { --side: max(24px, calc((100vw - 1600px) / 2)); }
+    header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; padding: 16px var(--side) 14px; flex: none; }
+    #close { width: 30px; height: 30px; padding: 0; border-radius: 8px; font-size: 15px; background: var(--card); border-color: var(--line); }
+    header .spring { flex: 1; }
     h1 { margin: 0; font-size: 18px; font-weight: 600; color: var(--accent); letter-spacing: .01em; }
     .tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--card); }
     .tabs button { border: 0; background: transparent; padding: 6px 16px; border-radius: 8px; color: var(--muted); font-weight: 500; }
     .tabs button:hover:not(.on) { color: var(--text); border: 0; }
     .tabs button.on { background: #2f3440; color: var(--text); font-weight: 600; }
-    main { flex: 1; min-height: 0; padding: 0 24px 20px; }
+    main { flex: 1; min-height: 0; padding: 0 var(--side) 20px; }
     .pane { display: none; height: 100%; overflow-y: auto; padding: 2px 4px 2px 2px; }
     .pane.on { display: block; }
     /* Panes that stack their cards (Shortcuts, About): a column with the same gap as the
@@ -56,7 +63,7 @@
       .pane.pair.on { grid-template-columns: 1fr; grid-template-rows: none; overflow-y: auto; }
       .pair > section { grid-row: auto; grid-template-rows: none; }
       .klist { max-height: 340px; }
-      #kbonus { grid-template-columns: 1fr; }
+      #kbonus, #kauto { grid-template-columns: 1fr; }
     }
     section { background: var(--card); border-radius: 14px; padding: 18px 20px; display: grid; gap: 14px;
       box-shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 6px 18px rgba(0, 0, 0, .18); }
@@ -78,7 +85,7 @@
     .saved { color: var(--muted); font-size: 12.5px; min-height: 16px; }
     select:disabled { opacity: .55; cursor: not-allowed; }
     /* Streams with a ⚠, at the top right of the window. */
-    .problems { margin-left: auto; font-size: 12.5px; color: #ff8a80; background: rgba(255, 138, 128, .12);
+    .problems { font-size: 12.5px; color: #ff8a80; background: rgba(255, 138, 128, .12);
       padding: 3px 10px; border-radius: 10px; cursor: default; }
     .problems:empty { display: none; }
     /* Text on top, the control below at full width (for narrow cards). */
@@ -115,7 +122,7 @@
     .empty { color: var(--muted); font-size: 12.5px; padding: 8px 4px; }
     /* One card per account: name + mode switch, link status, the bonus (fixed) or the goals,
        then the points. */
-    .account { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: #191c22; align-content: start; }
+    .account { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: #191c22; align-content: start; }
     .account .links { margin-top: -4px; }
     .acc-head { display: flex; align-items: center; gap: 10px; }
     .account .name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -128,6 +135,36 @@
     .account .runs .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .account .runs .seg button { padding: 5px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .account .runs .hint { margin: 0; }
+    /* Automations: a card per account, with the player's rules as two sentences. */
+    .pane.autos.on { display: grid; gap: 18px; align-content: start; }
+    #kauto { display: grid; grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: 14px; }
+    .account .auto-on { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; flex: none; color: var(--muted); font-size: 12.5px; }
+    .account .auto-on input { margin: 0; width: 15px; height: 15px; accent-color: var(--accent); }
+    .rules { display: grid; gap: 12px; min-width: 0; }
+    .rules .from { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .rules .from input { width: 74px; background: #111318; color: var(--text); border: 1px solid #3a3f4b; border-radius: 8px;
+      padding: 6px 8px; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; appearance: textfield; }
+    .rules .from input::-webkit-inner-spin-button, .rules .from input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    .rules .from input:focus { outline: none; border-color: var(--accent); }
+    .rule { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--row); }
+    .rule.now { box-shadow: inset 0 0 0 1px var(--accent); }
+    .rule .when { font-weight: 600; font-size: 12.5px; }
+    .rule .pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+    .rule .pick select { width: 100%; min-width: 0; }
+    .auto-now { display: grid; gap: 2px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .auto-now .hint { margin: 0; overflow-wrap: anywhere; }
+    .auto-now .hint.good { color: #8fe0b0; }
+    .auto-now .hint.bad { color: #ff8a80; }
+    /* The XP bonus by the name, in the blue the game gives it. */
+    #kauto .acc-head .name { flex: 0 1 auto; }
+    .xp-now { flex: none; color: #6fc0f0; background: rgba(111, 192, 240, .14); padding: 2px 8px; border-radius: 999px; font-size: 12px;
+      font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    #kauto .auto-on { margin-left: auto; }
+    .account .auto-on.no { opacity: .55; cursor: not-allowed; }
+    .rules.locked :is(input, select) { cursor: not-allowed; }
+    .rules.locked .from input { color: var(--muted); background: transparent; border-color: var(--line); }
+    .rules .lock { color: var(--muted); font-size: 12px; }
+    .sec-head { display: grid; gap: 4px; }
     .account .fixed { display: grid; gap: 10px; }
     .account .fixed select { width: 100%; }
     .account .running { display: grid; gap: 4px; }
@@ -221,11 +258,14 @@
       <button data-tab="general" data-i18n>General</button>
       <button data-tab="channels" data-i18n>Channels</button>
       <button data-tab="accounts" data-i18n>Accounts</button>
+      <button data-tab="autos" data-i18n>Automations</button>
       <button data-tab="keys" data-i18n>Shortcuts</button>
       <button data-tab="about" data-i18n>About</button>
     </nav>
     <div class="saved" id="saved"></div>
+    <span class="spring"></span>
     <div class="problems" id="problems"></div>
+    <button id="close" data-i18n-title title="Close and go back to the game (Esc)">✕</button>
   </header>
   <main>
    <div class="pane general" data-pane="general">
@@ -334,6 +374,14 @@
     </section>
    </div>
 
+   <div class="pane autos" data-pane="autos">
+    <section>
+      <h2 data-i18n>Automatic hunt</h2>
+      <span class="hint" data-i18n>Changes hunts by itself, following the rules you choose for each account: pick an XP bonus and say what to hunt above and below it. The numbers come from the /hunt extension, for the Pokémon in the field. It waits for the fight to end, and a hunt you pick by hand stays until the bonus crosses your %. In Outland hunts it always keeps the highest Outland the level allows (same hunts, more rare drops).</span>
+      <div id="kauto"></div>
+    </section>
+   </div>
+
    <div class="pane keys-pane" data-pane="keys">
     <section>
       <h2 data-i18n>Keyboard shortcuts</h2>
@@ -347,7 +395,7 @@
     <section>
       <h2 data-i18n>Other keys</h2>
       <div class="fixed-keys">
-        <span><b>Esc</b> · <span data-i18n>closes this window</span></span>
+        <span><b>Esc</b> · <span data-i18n>goes back to the game</span></span>
         <span><b data-i18n>Double-click</b> · <span data-i18n>a slot's name renames it</span></span>
         <span><b>Enter</b> · <span data-i18n>saves a name or adds a channel; Esc cancels</span></span>
       </div>
@@ -559,6 +607,9 @@
       // While a goal's hours are being typed, the cards aren't rebuilt under the cursor.
       const typing = draggingGoal || (kbonus.contains(document.activeElement) && document.activeElement.tagName === 'INPUT');
       if (!typing) kbonus.replaceChildren(...view.slots.map(accountCard));
+      const typingPct = kauto.contains(document.activeElement) && document.activeElement.type === 'number';
+      // A click on the switch must land on the card it started on.
+      if (!typingPct && !kauto.querySelector('.auto-on:active')) kauto.replaceChildren(...(view.slots.length ? view.slots.map(autoCard) : [el('span', 'empty', t('No slots open.'))]));
       if (!view.slots.length) kbonus.replaceChildren(Object.assign(document.createElement('span'), { className: 'empty', textContent: t('No slots open.') }));
     }
 
@@ -673,6 +724,119 @@
       }[current];
       box.append(seg, el('span', 'hint', hint));
       return box;
+    }
+
+    // --- Automations: the automatic hunt of each account (the numbers come from the /hunt
+    // extension on the game page; see scripts/auto-hunt.js) -------------------------------------
+    const kauto = document.getElementById('kauto');
+    const GOALS = [['xp', 'Most XP'], ['kills', 'Most kills'], ['gold', 'Most gold'], ['stay', 'Stay where it is']];
+    const REGIONS = [['any', 'Anywhere'], ...['Kanto', 'Outland', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'].map((r) => [r.toLowerCase(), r])];
+    const HUNT_START = { on: false, pct: null, of: 'trainer', above: { goal: 'xp', region: 'any' }, below: { goal: 'kills', region: 'outland' } };
+    const pickOne = (options, value, title, change) => {
+      const s = document.createElement('select');
+      s.title = title;
+      for (const [v, label] of options) s.append(Object.assign(document.createElement('option'), { value: v, textContent: t(label) }));
+      s.value = value;
+      s.addEventListener('change', () => change(s.value));
+      return s;
+    };
+
+    function autoCard(slot) {
+      const cfg = { ...HUNT_START, ...(slot.auto_hunt || {}) };
+      cfg.on = cfg.on && !!cfg.pct;
+      const save = (change) => apply(invoke('set_auto_hunt', { id: slot.id, autoHunt: { ...Object.assign(cfg, change) } }));
+      const card = el('div', 'account' + (cfg.on ? '' : ' autos-off'));
+      const head = el('div', 'acc-head');
+      head.append(el('span', 'name', slot.name));
+      card.append(head);
+      if (slot.streams_only) {
+        card.append(el('span', 'hint', t('Streams only: the game of this account is not open here.')));
+        return card;
+      }
+      const bonus = slot.xp_bonus && slot.xp_bonus[cfg.of === 'pokemon' ? 'pk' : 'tr'];
+      const chip = el('span', 'xp-now', Number.isFinite(bonus) ? `+${bonus.toLocaleString(document.documentElement.lang)}% XP` : '… XP');
+      chip.title = Number.isFinite(bonus) ? t('XP bonus now') : t('Bonus now: waiting for the game');
+      head.append(chip);
+      const sw = el('label', 'auto-on');
+      const check = Object.assign(document.createElement('input'), { type: 'checkbox', checked: cfg.on });
+      const typedPct = () => {
+        const n = Math.round(Number(pct.value));
+        return n >= 1 ? Math.min(2000, n) : null;
+      };
+      check.addEventListener('change', () => save({ on: check.checked, pct: typedPct() }));
+      sw.append(check, t(cfg.on ? 'On' : 'Off'));
+      head.append(sw);
+
+      const rules = el('div', 'rules');
+      const from = el('div', 'from');
+      const pct = Object.assign(document.createElement('input'), { type: 'number', min: 1, max: 2000, value: cfg.pct ?? '', placeholder: '?' });
+      pct.setAttribute('aria-label', t('XP bonus'));
+      const canTurnOn = () => {
+        check.disabled = !cfg.on && !typedPct();
+        sw.classList.toggle('no', check.disabled);
+        sw.title = check.disabled ? t('Type the XP bonus % to turn it on') : '';
+      };
+      canTurnOn();
+      pct.addEventListener('input', canTurnOn);
+      pct.addEventListener('change', () => save({ pct: typedPct() }));
+      pct.addEventListener('keydown', (e) => { if (e.key === 'Enter') pct.blur(); });
+      pct.addEventListener('blur', () => setTimeout(() => auto && render(auto), 150));
+      from.append(el('span', '', t('XP bonus')), pct, el('span', '', '%'),
+        pickOne([['trainer', 'Trainer XP'], ['pokemon', 'Pokémon XP']], cfg.of, t('Which XP bonus counts'), (of) => save({ of })));
+      rules.append(from);
+      const now = slot.auto_hunt_now || {};
+      for (const side of ['above', 'below']) {
+        const rule = cfg[side];
+        const box = el('div', 'rule' + (cfg.on && now.mode === side ? ' now' : ''));
+        const n = cfg.pct ?? '?';
+        box.append(el('span', 'when', t(side === 'above' ? 'At +{n}% or more' : 'Below +{n}%', { n })));
+        const pick = el('div', 'pick');
+        pick.append(pickOne(GOALS, rule.goal, t('What to look for'), (goal) => save({ [side]: { ...rule, goal } })));
+        const region = pickOne(REGIONS, rule.region, t('Where'), (r) => save({ [side]: { ...rule, region: r } }));
+        region.disabled = rule.goal === 'stay';
+        pick.append(region);
+        box.append(pick);
+        rules.append(box);
+      }
+      // While it's on the rules are locked: a half-made change would already move the account.
+      if (cfg.on) {
+        for (const field of rules.querySelectorAll('input, select')) field.disabled = true;
+        rules.classList.add('locked');
+        rules.append(el('span', 'lock', '🔒 ' + t('Turn it off to edit')));
+      }
+      card.append(rules);
+
+      const state = el('div', 'auto-now');
+      if (cfg.on) {
+        const goal = (GOALS.find(([v]) => v === now.goal) || [])[1];
+        const region = (REGIONS.find(([v]) => v === now.region) || [])[1];
+        const where = now.hunt ? `${now.hunt} (${t(goal || 'Most XP')} · ${t(region || 'Anywhere')})` : '';
+        const [line, tone] = {
+          there: [t('Hunting in {where}', { where }), 'good'],
+          switching: [t('Going to {where} as soon as the game allows', { where }), ''],
+          stay: [t('Staying where it is, as you chose'), 'good'],
+          manual: [t('You picked a hunt by hand: it stays until the bonus crosses the %'), ''],
+          busy: [t('Waiting: the account is in the Center, a house, a boss or the Safari'), ''],
+          none: [t('No hunt there that this Pokémon can win at this level'), 'bad'],
+          refused: [t('The game did not accept going to {where}: trying again in a few minutes', { where }), 'bad'],
+          'no-extension': [t('The /hunt extension is not loaded: install it in a browser on this PC and open the app again'), 'bad'],
+          error: [t('Could not work out the best hunt: trying again'), 'bad'],
+        }[now.status] || [t('Waiting for the game…'), ''];
+        state.append(el('span', `hint ${tone}`, line));
+        if (now.outland) {
+          const name = now.outland.name;
+          const [text, look] = {
+            ok: [t('{name}: the highest for this level', { name }), 'good'],
+            going: [t('Moving up to {name} as soon as the game allows', { name }), ''],
+            refused: [t('The game did not accept {name}: trying again in a few minutes', { name }), 'bad'],
+          }[now.outland.state] || [name, ''];
+          state.append(el('span', `hint ${look}`, text));
+        }
+      } else {
+        state.append(el('span', 'hint', cfg.pct ? t('Off: this account stays where it is') : t('Type the XP bonus % to turn it on')));
+      }
+      card.append(state);
+      return card;
     }
 
     function fixedEditor(slot) {
@@ -1049,7 +1213,15 @@
     });
     I18N.onChange((lang) => { language.value = lang; if (auto) render(auto); });
 
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.activeElement?.tagName !== 'INPUT') invoke('close_window'); });
+    // Settings sits over the games in the main window: ✕ or Esc goes back to them.
+    const closeSettings = () => invoke('set_settings_view', { on: false }).catch(() => {});
+    document.getElementById('close').addEventListener('click', closeSettings);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const a = document.activeElement;
+      if (a?.tagName === 'INPUT' && a.type !== 'checkbox') a.blur();
+      else closeSettings();
+    });
   </script>
 </body>
 </html>

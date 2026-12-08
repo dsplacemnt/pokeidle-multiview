@@ -3,7 +3,7 @@
 //! keeps running on the game's server and the page keeps reporting, so nothing is lost.
 //!
 //! A game is out of sight when its slot isn't the one on screen, a stream is in front of it,
-//! economy mode or the team board is on, or the window is away (minimized or in the tray). It falls asleep after
+//! economy mode or the team board or Settings is on, or the window is away (minimized or in the tray). It falls asleep after
 //! `DELAY` out of sight (at once in economy mode), so a quick look at another account doesn't
 //! make games rebuild their screens back and forth, and wakes as soon as it shows again: only
 //! one game is ever on screen, so only one wakes at a time.
@@ -39,7 +39,7 @@ fn out_of_sight(state: &AppState, id: u8, away: bool) -> Option<bool> {
     }
     // A stream page in front of the game (the game is the front when none is set).
     let behind = state.panels.get(&id).and_then(|p| p.front.as_ref()).is_some_and(|f| *f != slot_label(id));
-    Some(state.config.economy || state.team_view || away || state.config.focus != Some(id) || behind)
+    Some(state.config.economy || state.board_on() || away || state.config.focus != Some(id) || behind)
 }
 
 /// Puts the games that are out of sight to sleep (when due) and wakes the ones that show.

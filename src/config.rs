@@ -149,6 +149,87 @@ pub struct SlotConfig {
     /// redeems); the game's own bonuses still show. Never set together with `streams_only`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub game_only: bool,
+    /// Switches hunts by the account's XP bonus (scripts/auto-hunt.js); None = never set up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_hunt: Option<AutoHunt>,
+}
+
+/// The player's rules: where to hunt with the XP bonus at `pct` or more, and where below it.
+/// Kept while it's off. No % chosen = it does nothing.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AutoHunt {
+    pub on: bool,
+    #[serde(default)]
+    pub pct: Option<u16>,
+    #[serde(default)]
+    pub of: XpOf,
+    #[serde(default = "best_xp")]
+    pub above: HuntRule,
+    #[serde(default = "outland_kills")]
+    pub below: HuntRule,
+}
+
+impl AutoHunt {
+    pub fn clamped(self) -> AutoHunt {
+        // It only turns on with a % chosen.
+        AutoHunt { on: self.on && self.pct.is_some(), pct: self.pct.map(|p| p.clamp(1, 2000)), ..self }
+    }
+
+    /// What a change from Settings leaves: while it's on the rules are locked (turn it off first).
+    pub fn changed(self, next: AutoHunt) -> AutoHunt {
+        if self.on { AutoHunt { on: next.on, ..self } } else { next }.clamped()
+    }
+}
+
+/// The hunt with the most of `goal` per hour, in `region`.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HuntRule {
+    pub goal: HuntGoal,
+    pub region: Region,
+}
+
+fn best_xp() -> HuntRule {
+    HuntRule { goal: HuntGoal::Xp, region: Region::Any }
+}
+
+fn outland_kills() -> HuntRule {
+    HuntRule { goal: HuntGoal::Kills, region: Region::Outland }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum HuntGoal {
+    Xp,
+    Kills,
+    Gold,
+    /// Leave the account where it is.
+    Stay,
+}
+
+/// The tabs of the game's map.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Region {
+    Any,
+    Kanto,
+    Outland,
+    Johto,
+    Hoenn,
+    Sinnoh,
+    Unova,
+    Kalos,
+    Alola,
+    Galar,
+    Paldea,
+}
+
+/// Which XP bonus counts: the game has one for the trainer and one for the Pokémon.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum XpOf {
+    #[default]
+    Trainer,
+    Pokemon,
 }
 
 fn full_zoom() -> f64 {
@@ -167,6 +248,7 @@ impl SlotConfig {
             goals: None,
             streams_only: false,
             game_only: false,
+            auto_hunt: None,
         }
     }
 
@@ -649,6 +731,27 @@ mod tests {
         assert!(slot.game_only && !slot.streams_only);
         // The usual mode writes nothing new to the file.
         assert!(!serde_json::to_string(&SlotConfig::new(1)).unwrap().contains("_only"));
+    }
+
+    #[test]
+    fn auto_hunt_is_saved_and_old_files_still_load() {
+        assert!(!serde_json::to_string(&SlotConfig::new(1)).unwrap().contains("auto_hunt"));
+        let rules = AutoHunt { on: true, pct: Some(170), of: XpOf::Pokemon, above: best_xp(), below: outland_kills() };
+        let slot = SlotConfig { auto_hunt: Some(rules), ..SlotConfig::new(1) };
+        let text = serde_json::to_string(&slot).unwrap();
+        assert!(text.contains(r#""below":{"goal":"kills","region":"outland"}"#));
+        assert_eq!(serde_json::from_str::<SlotConfig>(&text).unwrap(), slot);
+        // No % chosen stays that way; one out of range comes back in.
+        let none: AutoHunt = serde_json::from_str(r#"{"on":true,"pct":null}"#).unwrap();
+        assert_eq!((none.clamped().pct, none.above, none.below), (None, best_xp(), outland_kills()));
+        // Never on without a %; locked while on; free to edit while off.
+        assert!(!none.clamped().on);
+        let other = AutoHunt { on: false, pct: Some(50), ..rules };
+        assert_eq!(rules.changed(other), AutoHunt { on: false, ..rules });
+        assert_eq!(other.changed(AutoHunt { on: true, pct: Some(60), ..rules }).pct, Some(60));
+        assert!(!other.changed(AutoHunt { on: true, pct: None, ..rules }).on);
+        assert_eq!(AutoHunt { pct: Some(0), ..rules }.clamped().pct, Some(1));
+        assert_eq!(AutoHunt { pct: Some(9999), ..rules }.clamped().pct, Some(2000));
     }
 
     #[test]

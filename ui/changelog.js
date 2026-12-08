@@ -3,6 +3,33 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.32.0',
+    date: '2026-12-08',
+    notes: {
+      pt: [
+        'Novo: hunt automática (⚙ → Automações). Defina uma % de bônus de XP para cada conta e diga o que caçar acima e abaixo dela: mais XP, mais abates ou mais ouro, em qualquer região ou numa só. Quando o bônus cruza a sua %, a conta vai sozinha para a melhor hunt do Pokémon em campo, com o ranking da extensão /hunt. Bônus de XP acabou? Ela volta a farmar abates na Outland, por exemplo, sem você precisar estar olhando.',
+        'Ela joga limpo: espera a luta acabar, respeita o tempo do jogo entre uma troca e outra, não sai do Centro, de uma casa, de um chefe ou do Safari, e só troca de hunt se a nova for melhor de verdade. Se você escolher uma hunt na mão, ela fica até o bônus cruzar a % de novo. Cada troca aparece no histórico da conta.',
+        'Nas hunts da Outland, a conta fica sempre na maior Outland que o nível permite: mesmas hunts, mais drops raros. Upou e liberou a próxima? Ela sobe em segundos. Mexeu no seletor sem querer? Ela volta para a melhor.',
+        'As Configurações agora abrem dentro da janela principal, no lugar do jogo, em vez de numa janela separada. Clique no ⚙ de novo ou aperte Esc para voltar ao jogo.',
+        'A hunt automática precisa da extensão /hunt instalada num navegador do PC, a mesma que o app já carrega em cada slot.',
+      ],
+      en: [
+        'New: automatic hunt (⚙ → Automations). Set an XP bonus % for each account and say what to hunt above and below it: most XP, most kills or most gold, anywhere or in one region. When the bonus crosses your %, the account moves by itself to the best hunt for the Pokémon in the field, using the /hunt extension\'s ranking. XP bonus ran out? It goes back to farming kills in Outland, for example, without you watching.',
+        'It plays fair: it waits for the fight to end, respects the game\'s wait between switches, never leaves the Center, a house, a boss or the Safari, and only switches for a hunt that is really better. A hunt you pick by hand stays until the bonus crosses the % again. Every switch shows in the account\'s activity log.',
+        'In Outland hunts, the account always stays on the highest Outland its level allows: same hunts, more rare drops. Leveled up and unlocked the next one? It moves up within seconds. Changed the selector by mistake? It goes back to the best one.',
+        'Settings now open inside the main window, in place of the game, instead of a separate window. Click ⚙ again or press Esc to go back to the game.',
+        'The automatic hunt needs the /hunt extension installed in a browser on the PC, the same one the app already loads in every slot.',
+      ],
+      es: [
+        'Nuevo: hunt automática (⚙ → Automatizaciones). Define un % de bono de XP para cada cuenta y di qué cazar por encima y por debajo: más XP, más bajas o más oro, en cualquier región o en una sola. Cuando el bono cruza tu %, la cuenta va sola a la mejor hunt del Pokémon en el campo, con el ranking de la extensión /hunt. ¿Se acabó el bono de XP? Vuelve a farmear bajas en Outland, por ejemplo, sin que tengas que estar mirando.',
+        'Juega limpio: espera a que termine la pelea, respeta la espera del juego entre cambios, no sale del Centro, de una casa, de un jefe ni del Safari, y solo cambia por una hunt que de verdad sea mejor. Una hunt que elijas a mano se queda hasta que el bono vuelva a cruzar el %. Cada cambio aparece en el historial de la cuenta.',
+        'En las hunts de Outland, la cuenta se queda siempre en la Outland más alta que permite su nivel: las mismas hunts, más drops raros. ¿Subiste de nivel y se liberó la siguiente? Sube en segundos. ¿Moviste el selector sin querer? Vuelve a la mejor.',
+        'La Configuración ahora se abre dentro de la ventana principal, en lugar del juego, en vez de en una ventana aparte. Haz clic en ⚙ otra vez o pulsa Esc para volver al juego.',
+        'La hunt automática necesita la extensión /hunt instalada en un navegador de la PC, la misma que la app ya carga en cada slot.',
+      ],
+    },
+  },
+  {
     version: '0.31.0',
     date: '2026-12-08',
     notes: {

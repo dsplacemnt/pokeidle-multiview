@@ -98,7 +98,8 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   messages at once.
 - **Per-slot names and sound.** Double-click a slot's name to rename it (Enter saves, Esc
   cancels, empty goes back to "Slot N"). 🔊/🔇 mutes that slot's game.
-- **Settings (⚙).** Close or minimize to the tray, keep the PC awake while streams run (on by
+- **Settings (⚙).** Open in the main window, in place of the game (⚙ again or Esc goes back).
+  Close or minimize to the tray, keep the PC awake while streams run (on by
   default), and reload all game pages every 15 min to 24 h (off by default).
 - **Recovers by itself.** A game or stream page that crashes or stops responding reloads
   itself (up to 3 times in 5 minutes).
@@ -203,6 +204,15 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   [the extension](https://chromewebstore.google.com/detail/hunt-for-pokeidle/mhnplloljgchpfpcpbhmcokmnefodjnh)
   is installed in a Chromium browser on the PC (Chrome, Edge, Brave, Vivaldi, Opera, Comet,
   including Beta/Nightly/Dev channels), the newest copy is loaded into every slot at startup.
+- **Automatic hunt (⚙ → Automations).** Per account, pick an XP bonus % (trainer or Pokémon) and
+  what to hunt at or above it and below it: most XP, kills or gold, anywhere or in one region,
+  or stay where it is. When the bonus crosses the % (and stays there for a minute) the account
+  moves to the best hunt for the Pokémon in the field, ranked by /hunt, with the game's own map
+  message. It never switches during a fight, before the game's wait between switches, or out of
+  the Center, a house, a boss or the Safari, and a hunt picked by hand stays until the bonus
+  crosses the % again. In an Outland hunt it always keeps the game's Outland selector on the
+  highest one the level allows, checked every 10 s: a level up moves it to the next one, and a
+  lower one picked by hand goes back up. The rules are locked while it's on. Needs /hunt.
 - **Desktop layout of the game.** pokeidle.io switches to its phone layout when the page is
   720 px wide or less (a small window, or one with the stats panel open). Slots default the game's own setting to the
   desktop layout, and the game then scales itself down to fit. If you picked a layout in the
@@ -382,6 +392,21 @@ Some details that are easy to miss:
   guard.
 - More, and how to check a download (SHA256SUMS.txt in every release), in
   [SECURITY.md](SECURITY.md).
+
+## Roadmap
+
+- **Onboarding for new players.** A first-run guide that walks through the essentials: adding
+  slots and choosing what each one runs, logging in to Twitch and Kick in each slot, the
+  priority lists and redeem goals, economy mode and the tray.
+- **Make what the app can do easier to find, for everyone.** Close the gaps that leave even
+  long-time players unaware of features (shortcuts, goals, the automatic hunt, vote and Prey
+  reminders, the slot modes): clearer hints where each thing lives, and a way to see what's
+  available without digging through Settings.
+- **/hunt without installing it in a browser.** Today the extension is loaded only if it's
+  installed in a Chromium browser on the PC. The plan is for the app to get it by itself and let
+  the player turn it on or off in Settings. It's someone else's extension, so this needs either
+  its author's permission to ship it with the app, or the app fetching the published version
+  from the Chrome Web Store when the player turns it on.
 
 ## Disclaimer
 
