@@ -13,9 +13,8 @@ look.
   only checks that the login cookie *exists* (`src/logins.rs`); the game's session is never
   read out (`scripts/game-watch.js`, which only listens to what the game already sends the
   page).
-- **What goes out over the network:** the pages you open (PokeIdle, Twitch, Kick), GitHub (to
-  look for updates), and — only if you set one — your own Discord webhook, with the alerts you
-  chose in ⚙ → Discord. No telemetry, no analytics, no servers of ours.
+- **What goes out over the network:** the pages you open (PokeIdle, Twitch, Kick), and GitHub
+  (to look for updates). No telemetry, no analytics, no servers of ours.
 - **Game, Twitch and Kick pages can't talk to the app.** Only the app's own pages (top bar,
   slot headers, Settings) can call it; the game pages report through brief title changes the
   app reads, and the app decides what to do with them.
@@ -53,5 +52,5 @@ If you find a security issue, please report it privately through
 [GitHub's private vulnerability reporting](https://github.com/dsplacemnt/pokeidle-multiview/security/advisories/new)
 instead of opening a public issue. Say what you found and how to reproduce it.
 
-**Never post** passwords, cookies, session tokens, your Discord webhook address, or screenshots
+**Never post** passwords, cookies, session tokens, or screenshots
 that show them, in issues or on Discord. Nobody from this project will ever ask for them.

@@ -3,6 +3,30 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.31.0',
+    date: '2026-12-08',
+    notes: {
+      pt: [
+        'O lembrete de voto do IdleHub voltou a se atualizar. Às vezes o app ficava preso num status antigo: a contagem até o próximo voto parava, e depois de votar o cabeçalho continuava dizendo que já dava para votar.',
+        'Quando a Twitch recusa os baús de bônus (o botão fica vermelho e nada entra), o app para de clicar à toa: depois de algumas recusas seguidas, tenta só um a cada 30 minutos e mostra um aviso. Assistir e resgatar continuam normalmente, e tudo volta ao normal no primeiro baú que funcionar.',
+        'O lembrete da Prey fica certo em mais casos: se a conta for usada em outro lugar (celular, outro PC), ele some até o jogo voltar a conectar aqui, em vez de mostrar uma Prey que talvez já tenha sido feita. E o "Hoje não" vale para a conta, não para o slot: entrar com outra conta no mesmo slot mostra o lembrete dela.',
+        'Os alertas no Discord foram removidos. Agora o app só se conecta às páginas que você abre e ao GitHub, para procurar atualizações.',
+      ],
+      en: [
+        'The IdleHub vote reminder updates again. Sometimes the app got stuck on an old status: the countdown to the next vote stopped, and after voting the header kept saying you could vote.',
+        'When Twitch refuses the bonus chests (the button turns red and nothing is added), the app stops clicking for nothing: after a few refusals in a row it tries only one every 30 minutes and shows a warning. Watching and redeeming go on as usual, and everything goes back to normal with the first chest that works.',
+        'The Prey reminder is right in more cases: if the account is used somewhere else (phone, another PC), it hides until the game connects here again, instead of showing a Prey that may already be done. And "Not today" is for the account, not the slot: logging another account into the same slot shows its reminder.',
+        'Discord alerts were removed. The app now only connects to the pages you open and to GitHub, to look for updates.',
+      ],
+      es: [
+        'El recordatorio de voto de IdleHub vuelve a actualizarse. A veces la app se quedaba con un estado viejo: la cuenta regresiva hasta el próximo voto se detenía y, después de votar, el encabezado seguía diciendo que ya se podía votar.',
+        'Cuando Twitch rechaza los cofres de bono (el botón se pone rojo y no se suma nada), la app deja de hacer clic en vano: tras algunos rechazos seguidos, prueba solo uno cada 30 minutos y muestra un aviso. Mirar y canjear siguen como siempre, y todo vuelve a la normalidad con el primer cofre que funcione.',
+        'El recordatorio del Prey acierta en más casos: si la cuenta se usa en otro lugar (celular, otra PC), se oculta hasta que el juego vuelva a conectarse aquí, en vez de mostrar un Prey que quizá ya se hizo. Y "Hoy no" vale para la cuenta, no para el slot: entrar con otra cuenta en el mismo slot muestra su recordatorio.',
+        'Se quitaron las alertas de Discord. Ahora la app solo se conecta a las páginas que abres y a GitHub, para buscar actualizaciones.',
+      ],
+    },
+  },
+  {
     version: '0.30.2',
     date: '2026-12-03',
     notes: {

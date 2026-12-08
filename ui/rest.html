@@ -603,6 +603,8 @@
       for (const c of I18N.checksDown(state)) {
         rows.push(notice('warn', '⚠', c.title, c.detail, t('Check again'), () => invoke('check_streams_now')));
       }
+      const chests = I18N.chestsPaused(state);
+      if (chests) rows.push(notice('warn', '⚠', chests.title, chests.detail));
       for (const slot of state.slots) {
         // The account's game itself dropped out (logged in elsewhere, disconnected, no session).
         const issue = state.game_issues?.[slot.id];

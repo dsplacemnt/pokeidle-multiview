@@ -15,7 +15,8 @@ if (!window.__multiviewReport) {
         return;
       }
       busy = true;
-      if (original === null) original = document.title;
+      // Never take a message for the page's own title: it would be told again on every restore.
+      if (original === null) original = document.title.startsWith('[multiview') ? '' : document.title;
       document.title = queue.shift();
       setTimeout(next, 150);
     };

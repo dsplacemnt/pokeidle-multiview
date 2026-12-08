@@ -21,8 +21,8 @@ mod away;
 #[cfg(not(windows))]
 mod compat;
 mod channels;
+mod chests;
 mod config;
-mod discord;
 mod external;
 mod game;
 mod goals;
@@ -147,12 +147,12 @@ struct AppState {
     game_conn: HashMap<u8, game::GameConn>,
     /// Where each Pokémon look's first frame is on the game's sprite sheets (see game.rs).
     sprites: HashMap<u32, serde_json::Value>,
-    /// What the Discord alerts already sent (see discord.rs).
-    discord_sent: discord::Sent,
     /// Each account's daily Prey cards, as its game page reported them (see prey.rs).
     prey: HashMap<u8, (prey::Report, serde_json::Value)>,
     /// Platforms whose live checks all failed last time: why, as a kind (see `CheckDown`).
     checks_down: HashMap<Platform, CheckDown>,
+    /// Whether Twitch is refusing the bonus chests, and which accounts wait (see chests.rs).
+    chests: chests::Chests,
 }
 
 /// Why none of a platform's channels could be checked, so the pages can tell the player what to
@@ -257,6 +257,8 @@ struct StateView {
     prey_pending: HashMap<u8, String>,
     /// Platforms whose live checks all fail: nothing is opened or swapped there until they work.
     checks_down: HashMap<Platform, CheckDown>,
+    /// Accounts whose Twitch chests are paused because Twitch refuses them (see chests.rs).
+    chests_paused: Vec<u8>,
     /// Each account's hunt report (see game-watch.js and `mark_hunting`), for economy mode's
     /// screen: only while it's on, since it changes every 30 s.
     hunts: HashMap<u8, serde_json::Value>,
@@ -451,6 +453,7 @@ fn state_view(state: &AppState) -> StateView {
         game_issues: game::issues(state),
         prey_pending: prey::pendings(state),
         checks_down: state.checks_down.clone(),
+        chests_paused: state.chests.paused(state.config.slots.iter().filter(|s| !s.game_only).map(|s| s.id)),
         hunts: if state.config.economy { state.game_stats.clone() } else { HashMap::new() },
         sprites: if state.config.economy { state.sprites.clone() } else { HashMap::new() },
         points: state
@@ -1169,7 +1172,8 @@ fn create_slot_webview(app: &AppHandle, slot: &SlotConfig) -> tauri::Result<()> 
             .initialization_script(DESKTOP_LAYOUT)
             // Listens to the game's own state messages for its Kick/Twitch partner channels and
             // the account's link status; it reports through a brief title change.
-            .initialization_script(GAME_WATCH)
+            .initialization_script(format!("{}
+{GAME_WATCH}", kick::REPORT))
     };
 
     // Start at the final tile size: the game picks its layout from the size it loads at.
@@ -1575,7 +1579,7 @@ fn create_page(
             } else if let Some(message) = title.strip_prefix("[multiview] ") {
                 println!("[auto] {}: {message}", webview.label());
                 // Into the account's log, leaving out routine "not enough points" answers.
-                let worth = ["redeemed", "chest", "error", "no "].iter().any(|w| message.contains(w));
+                let worth = ["redeemed", "chest claimed", "chest refused", "error", "no "].iter().any(|w| message.contains(w));
                 if worth {
                     let channel = channels::channel_from_url(&webview.url().unwrap_or_else(|_| "about:blank".parse().unwrap()))
                         .map(|c| format!("{} {}: ", c.platform.name(), c.login))
@@ -1592,6 +1596,8 @@ fn create_page(
                 }
             } else if let Some(json) = title.strip_prefix("[multiview-points] ") {
                 points_reported(&title_app, id, json);
+            } else if let Some(json) = title.strip_prefix("[multiview-chest] ") {
+                chest_reported(&title_app, id, json);
             } else if let Some(json) = title.strip_prefix("[multiview-follow] ") {
                 follow_reported(&title_app, id, webview.label(), json);
             } else if let Some(json) = title.strip_prefix("[multiview-health] ") {
@@ -2101,6 +2107,7 @@ fn forget_slot(state: &mut AppState, id: u8) {
     state.log.remove(&id);
     state.config.vote_slots.retain(|s| *s != id);
     state.config.prey_dismissed.remove(&id);
+    state.config.prey_dismissed_nick.remove(&id);
 }
 
 #[tauri::command]
@@ -2861,7 +2868,6 @@ fn stats_reported(app: &AppHandle, id: u8, json: &str) {
     }
     let state = app.state::<Mutex<AppState>>();
     let mut state = state.lock().unwrap();
-    discord::shinies_reported(&mut state, id, &stats);
     let heap = stats.get("heap").and_then(|h| h.as_u64());
     // The auto-use lists (ball/potion/revive ids in use order, and the switches) into app.log
     // when they change: they decide what economy mode shows as "in use".
@@ -3325,9 +3331,6 @@ fn health_reported(app: &AppHandle, label: &str, json: &str) {
                 log_event(&mut state, id, format!("{channel}: {why}"));
             }
             if changed {
-                if let Some(w) = &warning {
-                    discord::stream_warning(&state, id, &channel, w);
-                }
                 let text = match &warning {
                     Some(w) => format!("{channel}: ⚠ {w}"),
                     None => format!("{channel}: playing normally again"),
@@ -3632,23 +3635,48 @@ fn start_twitch_visits(app: &AppHandle) {
 /// A visited Twitch page finished loading its full page: run the visit script with the
 /// account's bonus.
 fn twitch_visit_loaded(app: &AppHandle, webview: &tauri::Webview, url: &Url) {
-    let bonus = {
+    let on_full_page = url.host_str().is_some_and(|h| h.ends_with("twitch.tv") && h != "player.twitch.tv")
+        && channels::channel_from_url(url).is_some();
+    if !on_full_page {
+        return;
+    }
+    let (bonus, claim) = {
         let state = app.state::<Mutex<AppState>>();
-        let state = state.lock().unwrap();
+        let mut state = state.lock().unwrap();
         if !state.visiting.contains(webview.label()) {
             return;
         }
         let slot = state.panels.iter().find(|(_, p)| p.page(webview.label()).is_some()).map(|(id, _)| *id);
-        slot.and_then(|id| state.config.slots.iter().find(|s| s.id == id))
-            .and_then(|s| bonus_now(&state, s, Platform::Twitch))
+        let bonus = slot
+            .and_then(|id| state.config.slots.iter().find(|s| s.id == id))
+            .and_then(|s| bonus_now(&state, s, Platform::Twitch));
+        let claim = slot.is_none_or(|id| state.chests.may_claim(id, std::time::Instant::now()));
+        (bonus, claim)
     };
-    let on_full_page = url.host_str().is_some_and(|h| h.ends_with("twitch.tv") && h != "player.twitch.tv")
-        && channels::channel_from_url(url).is_some();
-    if let (true, Some(script)) = (on_full_page, redeem::redeemer(Platform::Twitch).script(bonus)) {
-        if let Err(e) = webview.eval(script) {
-            eprintln!("[auto] {}: could not run the visit script: {e}", webview.label());
-        }
+    if let Err(e) = webview.eval(twitch::visit_script(bonus, claim)) {
+        eprintln!("[auto] {}: could not run the visit script: {e}", webview.label());
     }
+}
+
+/// A visit that could claim its chest said how it went (see chests.rs).
+fn chest_reported(app: &AppHandle, id: u8, json: &str) {
+    let Ok(outcome) = serde_json::from_str::<chests::Outcome>(json) else { return };
+    let state = app.state::<Mutex<AppState>>();
+    let mut state = state.lock().unwrap();
+    let Some(change) = state.chests.result(id, outcome, std::time::Instant::now()) else { return };
+    let (text, who) = match change {
+        chests::Change::Paused(who) => ("Twitch is refusing the chests: trying only one every 30 minutes", who),
+        chests::Change::Back(who) => ("Twitch chests are working again", who),
+    };
+    let ids: Vec<u8> = match who {
+        Some(id) => vec![id],
+        None => state.config.slots.iter().map(|s| s.id).collect(),
+    };
+    println!("[chests] {text} (slots {ids:?})");
+    for id in ids {
+        log_event(&mut state, id, text);
+    }
+    publish(app, &state);
 }
 
 #[derive(Serialize, Clone)]
@@ -4287,9 +4315,9 @@ fn main() {
                 login_pages: std::collections::HashSet::new(),
                 game_conn: HashMap::new(),
                 sprites: HashMap::new(),
-                discord_sent: discord::Sent::default(),
                 prey: HashMap::new(),
                 checks_down: HashMap::new(),
+                chests: chests::Chests::default(),
                 team_view: false,
             }));
             // Games out of sight fall asleep (and wake when they show).
@@ -4358,7 +4386,7 @@ fn main() {
             start_auto_reload(handle.clone());
             resources::start(handle.clone());
             logins::start(handle.clone());
-            discord::start(handle.clone());
+            prey::start(handle.clone());
             start_stream_manager(handle.clone());
             start_health_checks(handle.clone());
 
@@ -4433,12 +4461,9 @@ fn main() {
             close_window,
             set_economy,
             logins::open_login,
-            discord::get_discord,
             applog::open_logs_folder,
             applog::diagnostics,
             prey::dismiss_prey,
-            discord::set_discord,
-            discord::test_discord,
             toggle_mute,
             rename_slot,
             set_toolbar_hidden,

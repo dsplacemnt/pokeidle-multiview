@@ -10,25 +10,11 @@
   if (!Native || Native.__multiview) return;
   const last = {};
 
-  // Like report.js (inlined: this runs before the page's own scripts, on every game load).
-  const queue = [];
-  let original = null;
-  let busy = false;
-  function next() {
-    if (!queue.length) {
-      busy = false;
-      if (original !== null && document.title.startsWith('[multiview')) document.title = original;
-      original = null;
-      return;
-    }
-    busy = true;
-    if (original === null) original = document.title;
-    document.title = queue.shift();
-    setTimeout(next, 150);
-  }
+  // Every message goes through report.js (loaded just before this), so a page has one queue: with
+  // two, one took the other's message for the page's own title and showed it again and again.
+  const send = (message) => window.__multiviewReport(message);
   function report(result) {
-    queue.push(`[multiview-game] ${JSON.stringify(result)}`);
-    if (!busy) next();
+    send(`[multiview-game] ${JSON.stringify(result)}`);
   }
 
   // Hunt analysis for the app's stats panel, from what the game already sends this page (it
@@ -147,8 +133,7 @@
             }
             if (x1 >= x0 && y1 >= y0) trim = [f.x + x0, f.y + y0, x1 - x0 + 1, y1 - y0 + 1];
           } catch {}
-          queue.push(`[multiview-sprite] ${JSON.stringify({ look, src: img.src, x: f.x, y: f.y, w: f.w, h: f.h, trim })}`);
-          if (!busy) next();
+          send(`[multiview-sprite] ${JSON.stringify({ look, src: img.src, x: f.x, y: f.y, w: f.w, h: f.h, trim })}`);
         });
       })
       .catch(() => {});
@@ -221,8 +206,7 @@
       // In pieces: the browser cuts page titles at a few thousand characters.
       const SIZE = 3000;
       const n = Math.ceil(text.length / SIZE);
-      for (let i = 0; i < n; i++) queue.push(`[multiview-mons] ${i + 1}/${n} ${text.slice(i * SIZE, (i + 1) * SIZE)}`);
-      if (!busy) next();
+      for (let i = 0; i < n; i++) send(`[multiview-mons] ${i + 1}/${n} ${text.slice(i * SIZE, (i + 1) * SIZE)}`);
     }, monsSent ? 60000 : 5000);
   }
 
@@ -427,15 +411,13 @@
     if (text === statsSent) return;
     statsSent = text;
     statsAt = now;
-    queue.push(`[multiview-stats] ${text}`);
-    if (!busy) next();
+    send(`[multiview-stats] ${text}`);
   }
   setInterval(sendStats, 30000);
   // A sign of life every minute: the reports above only go out when something changes, so
   // without it the app couldn't tell a quiet game from a page that crashed or froze.
   setInterval(() => {
-    queue.push('[multiview-alive]');
-    if (!busy) next();
+    send('[multiview-alive]');
   }, 60000);
 
   // The game's own Battery Saver ("Turn the scene on" to leave it: the scene stops drawing) and
@@ -455,8 +437,7 @@
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const answer = (eco, ultra) => {
       if (stale()) return;
-      queue.push(`[multiview-eco] ${JSON.stringify({ on, eco, ultra })}`);
-      if (!busy) next();
+      send(`[multiview-eco] ${JSON.stringify({ on, eco, ultra })}`);
     };
     let prefs;
     try { prefs = await import('/preferencias.mjs'); } catch { return answer('no prefs', 'no prefs'); }
@@ -543,6 +524,7 @@
   let speciesHunt = new Map(); // pokeId → { name, hunt, level } (its lowest-level hunt)
   let looks = null; // pokeId → looktype (from the game's species lists, loaded once)
   let preySent = '';
+  let preyNick = null; // the account's nick, from the welcome
   let serverOffset = 0; // server clock − PC clock
   const preyDay = () => new Date(Date.now() + serverOffset + 3 * 3600000).toISOString().slice(0, 10);
   function loadLooks() {
@@ -612,12 +594,11 @@
         huntLevel: info?.level ?? null,
       };
     });
-    const out = { day: prey.dia, today: preyDay(), cards };
+    const out = { day: prey.dia, today: preyDay(), cards, nick: preyNick };
     const text = JSON.stringify(out);
     if (text === preySent) return;
     preySent = text;
-    queue.push(`[multiview-prey] ${text}`);
-    if (!busy) next();
+    send(`[multiview-prey] ${text}`);
   }
 
   // Every bonus the account has running, whatever gave it, as the game's own "active" list
@@ -734,6 +715,12 @@
     try { message = JSON.parse(data); } catch { return; }
     if (!message) return;
     if (Array.isArray(message.hunts)) onHunts(message.hunts);
+    // Every welcome (a new connection, or another account logged in) sends the cards again,
+    // even unchanged: while the game was away the app stopped trusting the old ones.
+    if (message.t === 'welcome') {
+      preySent = '';
+      preyNick = message.estado && typeof message.estado.nick === 'string' ? message.estado.nick : null;
+    }
     if (message.t === 'preyRoletou' || message.t === 'preyEscolheu') onPreyCard(message.cartela, message.c);
     if (message.t === 'preyDesbloqueou') { prey.unlocked2 = true; reportPrey(); }
     if (message.estado && Number(message.estado.servidorAgora)) serverOffset = Number(message.estado.servidorAgora) - Date.now();
@@ -792,8 +779,7 @@
     const text = JSON.stringify(conn);
     if (text === connSent) return;
     connSent = text;
-    queue.push(`[multiview-conn] ${text}`);
-    if (!busy) next();
+    send(`[multiview-conn] ${text}`);
   }
   function checkSession() {
     let has = null;

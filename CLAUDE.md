@@ -35,4 +35,4 @@ with `MULTIVIEW_DEVTOOLS=1`, capture the app's own pages through CDP on port 930
   `ui/i18n.js`.
 - Game, Twitch and Kick pages never get IPC; they report through brief title changes
   (`[multiview-…] …`).
-- Never log or show secrets: session tokens, cookie values, the Discord webhook, the signing key.
+- Never log or show secrets: session tokens, cookie values, the signing key.

@@ -233,6 +233,8 @@
       for (const c of I18N.checksDown(state)) {
         notices.push(notice('warn', '⚠', c.title, c.detail, button(t('Check again'), '', () => invoke('check_streams_now'))));
       }
+      const chests = I18N.chestsPaused(state, id);
+      if (chests) notices.push(notice('warn', '⚠', chests.title, chests.detail));
       for (const platform of ['twitch', 'kick']) {
         if (state.logins?.[id]?.[platform] !== false) continue;
         const { name } = PLATFORMS[platform];

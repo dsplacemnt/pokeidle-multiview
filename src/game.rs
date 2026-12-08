@@ -133,7 +133,7 @@ pub fn stopped(state: &crate::AppState, id: u8) -> bool {
     state.game_conn.get(&id).and_then(|c| issue(c, crate::now_ms())) == Some(STOPPED)
 }
 
-/// Writes the accounts whose game issue changed to their activity log and tells Discord.
+/// Writes the accounts whose game issue changed to their activity log.
 /// Returns whether anything changed (the caller publishes).
 fn refresh(state: &mut crate::AppState) -> bool {
     let now = crate::now_ms();
@@ -160,7 +160,6 @@ fn refresh(state: &mut crate::AppState) -> bool {
         println!("[game] slot {id}: {text}");
         crate::log_event(state, *id, *text);
     }
-    crate::discord::check_games(state);
     !changes.is_empty()
 }
 

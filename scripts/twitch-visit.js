@@ -9,7 +9,8 @@
 //
 // It only presses buttons inside the channel points panel, and the final one only in that
 // reward's own detail view. The app evaluates this file followed by
-// `__multiviewTwitchVisit("xp" | "capture" | "lure" | null)`; it resolves to a short text.
+// `__multiviewTwitchVisit("xp" | "capture" | "lure" | null, claim)`; it resolves to a short text.
+// `claim` false leaves the chest alone (Twitch has been refusing them, see chests.rs).
 (() => {
   if (window.__multiviewTwitchVisit) return;
 
@@ -66,10 +67,10 @@
   }
 
   let busy = false;
-  window.__multiviewTwitchVisit = async (kind) => {
+  window.__multiviewTwitchVisit = async (kind, claim) => {
     if (busy) return 'busy';
     busy = true;
-    const result = await visit(kind);
+    const result = await visit(kind, claim);
     busy = false;
     // Kept on the page, and told to the app (which logs it) through a brief title change.
     window.__multiviewLastVisit = result;
@@ -85,7 +86,15 @@
     window.__multiviewReport(`[multiview-points] ${JSON.stringify({ platform: 'twitch', channel, points })}`);
   }
 
-  async function visit(kind) {
+  // What Twitch says on screen about a refused chest, if anything, for the log.
+  function refusalText(points) {
+    const seen = [...document.querySelectorAll('[role="alert"], [role="tooltip"]'), ...points.querySelectorAll('button[aria-label]')]
+      .map((el) => el.getAttribute('aria-label') || text(el))
+      .filter((s) => /error|erro|falh|fail|unable|n[ãa]o foi poss/i.test(s));
+    return [...new Set(seen)].join(' / ').slice(0, 160);
+  }
+
+  async function visit(kind, claim) {
     const done = [];
     try {
       const points = await waitFor(summary, 20000);
@@ -98,20 +107,32 @@
       window.__multiviewReport(`[multiview-health] ${JSON.stringify({ state: 'logged-in', detail: '' })}`);
 
       // 1. The bonus chest.
-      const chest = [...points.querySelectorAll('button')].find((b) =>
+      const findChest = () => [...points.querySelectorAll('button')].find((b) =>
         /resgatar b[ôo]nus|claim bonus|reclamar bono/i.test(b.getAttribute('aria-label') || ''),
       );
-      if (chest) {
-        chest.click();
-        done.push('chest claimed');
-        await sleep(1500);
-      }
-
-      // The balance (after the chest): the button shows Bits and channel points side by side;
-      // the points have their own element.
+      // The balance: the button shows Bits and channel points side by side; the points have
+      // their own element.
       const balanceButton = points.querySelector('button');
-      const pointsBalance = points.querySelector('[data-test-selector="copo-balance-string"]');
-      const balance = amount(text(pointsBalance || balanceButton));
+      const balanceText = () => text(points.querySelector('[data-test-selector="copo-balance-string"]') || balanceButton);
+      const chest = findChest();
+      let outcome = 'none';
+      if (chest && !claim) {
+        done.push('bonus left alone');
+      } else if (chest) {
+        // Claimed only if the points really went up: a refused chest turns red and adds nothing.
+        const before = balanceText();
+        chest.click();
+        const paid = await waitFor(() => amount(balanceText()) - amount(before) >= 40, 5000);
+        if (paid) outcome = 'claimed';
+        // A balance like "1.4K" may not move with +50; then a chest that is gone proves nothing.
+        else if (!findChest() && !/^[\d\s]+$/.test(before)) outcome = 'unsure';
+        else outcome = 'refused';
+        const why = outcome === 'refused' ? refusalText(points) : '';
+        done.push({ claimed: 'chest claimed', unsure: 'chest clicked', refused: `chest refused${why ? ` [${why}]` : ''}` }[outcome]);
+      }
+      if (claim) window.__multiviewReport(`[multiview-chest] ${JSON.stringify(outcome)}`);
+
+      const balance = amount(balanceText());
       reportPoints(balance);
 
       // 2. The bonus, if one was chosen.

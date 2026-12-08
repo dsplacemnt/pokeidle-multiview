@@ -509,6 +509,10 @@
           `${down.map((c) => `${c.title}\n${c.detail}`).join('\n\n')}\n\n${t('Click to check again')}`,
           () => invoke('check_streams_now').catch(showError), 'game-issue'));
       }
+      const chests = I18N.chestsPaused(state);
+      if (state.toolbar_hidden && state.corner === id && chests) {
+        showBar.push(button(`⚠ ${chests.name}`, `${chests.title}\n${chests.detail}`, () => {}, 'game-issue'));
+      }
       // The account's game dropped out (logged in elsewhere, disconnected, no session): a red
       // chip that reloads the game.
       const issue = state.game_issues?.[id];

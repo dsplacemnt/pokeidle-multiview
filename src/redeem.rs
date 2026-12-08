@@ -118,7 +118,7 @@ mod tests {
         assert!(kick.contains("__multiviewRewards") && kick.ends_with("__multiviewRedeem(\"capture\");"));
         // Kick has nothing to do without a bonus; Twitch still claims the chest.
         assert!(redeemer(Kick).script(None).is_none());
-        assert!(redeemer(Twitch).script(None).unwrap().ends_with("__multiviewTwitchVisit(null);"));
-        assert!(redeemer(Twitch).script(Some(Xp)).unwrap().ends_with("__multiviewTwitchVisit(\"xp\");"));
+        assert!(redeemer(Twitch).script(None).unwrap().ends_with("__multiviewTwitchVisit(null, true);"));
+        assert!(redeemer(Twitch).script(Some(Xp)).unwrap().ends_with("__multiviewTwitchVisit(\"xp\", true);"));
     }
 }

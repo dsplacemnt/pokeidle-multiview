@@ -79,13 +79,9 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   (swaps, redeems, chests, reloads, claims). **▤** in the slot's header hides or shows it; the
   choice is remembered.
 - **Daily Prey.** When an account's free Prey roll is ready (it renews at 18:00 Brasília) or
-  it rolled without picking the Pokémon, its header shows **🎯 Prey** (also in economy mode, the
-  stats panel's Daily chores and, if wanted, Discord). The stats panel shows each card's picked
+  it rolled without picking the Pokémon, its header shows **🎯 Prey** (also in economy mode and
+  the stats panel's Daily chores). The stats panel shows each card's picked
   Pokémon, bonus and stars, and whether the account is hunting it now. The app only reads it.
-- **Discord alerts.** ⚙ → Discord: paste a webhook of a channel in your server and the app
-  posts there when a shiny shows up (seen, caught or fled), an account's game drops out, a
-  stream needs you, an IdleHub vote is ready, and once a day a short report. Each kind can be
-  turned off; nothing is sent until a webhook is set.
 - **Game drop-out warning.** When an account's game is logged in somewhere else, loses its
   connection for over a minute, or has no game session, its header shows **⚠ Game** (also in
   economy mode and the stats panel) with a button to reload it.
@@ -156,7 +152,9 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   redeems it (the game adds the hours up, and every size costs the same per hour). On Kick this
   happens in the background page; on Twitch, whose light player has no points, each background
   stream is **visited** every ~15 minutes: its full page loads for ~30 s, the **bonus chest**
-  (+50) is claimed and the bonus redeemed, then it goes back to the light player. Each account
+  (+50) is claimed and the bonus redeemed, then it goes back to the light player. If Twitch
+  refuses the chests a few times in a row, only one is tried every 30 minutes (and a warning
+  shows) until one works. Each account
   shows whether the game has its Kick and Twitch linked; without that, the points are given
   back. A channel new to the account may open its points on a welcome screen first; the visit
   steps past it, and waits for the confirm button, which Twitch keeps disabled for a moment.
@@ -349,7 +347,7 @@ src/power.rs     keeps Windows awake while streams run
 src/hunt.rs      finds the installed /hunt extension and copies it for WebView2
 src/channels.rs  recognizes Twitch/Kick channel links
 src/game.rs      game connection warnings and the Pokémon sprites for the stats panel
-src/discord.rs   Discord alerts (webhook, what to send, daily report)
+src/chests.rs    pauses the Twitch chests while Twitch refuses them
 src/prey.rs      the game's daily Prey: what's left to do today, for the reminders
 src/heavy.rs     reloads pages that swell over a long session
 ui/              toolbar, slot headers and settings window (the only pages that can call Rust)
@@ -379,9 +377,7 @@ Some details that are easy to miss:
   use password and code instead of the Windows passkey prompt. This only affects pages inside
   the app, not your browsers.
 - The app reads Chromium browser profile folders **only** to find an installed /hunt extension.
-  It has no telemetry. Besides the pages you open, it only contacts GitHub (to look for updates)
-  and, if you set one, your own Discord webhook (the alerts you chose). The webhook address
-  stays in your config file and is never shown back or logged.
+  It has no telemetry. Besides the pages you open, it only contacts GitHub (to look for updates).
 - Known limitation: popup windows opened from inside a page are not covered by the navigation
   guard.
 - More, and how to check a download (SHA256SUMS.txt in every release), in

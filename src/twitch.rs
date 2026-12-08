@@ -66,9 +66,14 @@ pub struct Redeem;
 
 impl Redeemer for Redeem {
     fn script(&self, bonus: Option<Bonus>) -> Option<String> {
-        let kind = bonus.map_or("null".to_string(), |b| format!("{:?}", redeem::kind(b)));
-        Some(format!("{}\n{}\n{VISIT}\nwindow.__multiviewTwitchVisit({kind});", crate::kick::REPORT, redeem::COMMON))
+        Some(visit_script(bonus, true))
     }
+}
+
+/// The visit, which may leave the chest alone (see chests.rs).
+pub fn visit_script(bonus: Option<Bonus>, claim: bool) -> String {
+    let kind = bonus.map_or("null".to_string(), |b| format!("{:?}", redeem::kind(b)));
+    format!("{}\n{}\n{VISIT}\nwindow.__multiviewTwitchVisit({kind}, {claim});", crate::kick::REPORT, redeem::COMMON)
 }
 
 #[cfg(test)]
