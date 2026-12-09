@@ -163,7 +163,14 @@
     /* The fight right now: your Pokémon vs the wild one, as small pictures (names in the
        tooltip), each centred on the drawing itself in a box of its own. */
     .fight { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-    .fight + .streams { margin-left: 10px; }
+    .fight + .streams, .shinies + .streams { margin-left: 10px; }
+    .fight + .shinies { margin-left: 8px; }
+    /* Shinies met this session: how many, and how many were caught (each one in the tooltip). */
+    .shinies { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 22px; padding: 0 8px; border-radius: 11px;
+      font-size: 12px; white-space: nowrap; color: #ffd76b; background: rgba(242, 193, 78, .12); cursor: default; }
+    .shinies b { font-weight: 700; }
+    .shinies.caught span { color: var(--ok); font-weight: 600; }
+    .shinies .short { display: none; }
     .mon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px;
       margin: -3px 0; border-radius: 7px; background: rgba(255, 255, 255, .035); flex: none; }
     .mon.shiny { box-shadow: inset 0 0 0 1px rgba(255, 215, 107, .7); }
@@ -173,6 +180,8 @@
     .account { container-type: inline-size; }
     @container (max-width: 640px) {
       .res.src .pkind { display: none; }
+      .shinies .long { display: none; }
+      .shinies .short { display: inline; }
     }
     .spr { position: relative; flex: none; overflow: hidden; display: inline-flex; align-items: center; justify-content: center;
       width: 26px; height: 26px; }
@@ -557,6 +566,22 @@
       return fight;
     }
 
+    // Shinies met since this account's game loaded (the stats panel's list): a chip with how
+    // many and how many were caught, each one in the tooltip. Gone when the game reloads.
+    const SHINY_RESULT = { seen: 'seen', caught: 'caught', fled: 'fled' };
+    function shiniesEl(slot, state) {
+      const list = state.hunts?.[slot.id]?.shinyList || [];
+      if (!list.length) return null;
+      const caught = list.filter((s) => s.result === 'caught').length;
+      const chip = el('span', 'shinies' + (caught ? ' caught' : ''));
+      chip.append(el('b', '', `✨ ${list.length}`));
+      if (caught) chip.append(el('span', 'long', `· ${t('Caught {n}', { n: caught })}`), el('span', 'short', `· ✓${caught}`));
+      const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      chip.title = [t('Shinies this session'), ...list.map((s) =>
+        `${time(s.at)} · ${s.name}${s.level !== null && s.level !== undefined ? ` Lv ${s.level}` : ''} · ${t(SHINY_RESULT[s.result] || 'seen')}`)].join('\n');
+      return chip;
+    }
+
     function left(ms) {
       if (ms < 60000) return '<1m';
       const m = Math.floor(ms / 60000);
@@ -682,6 +707,8 @@
         }
         const fight = slot.streams_only ? null : fightEl(slot, state, now);
         if (fight) row.append(fight);
+        const shinies = slot.streams_only ? null : shiniesEl(slot, state);
+        if (shinies) row.append(shinies);
         row.append(lives);
         // Always four parts (an empty one where the game hasn't sent the items yet), so the
         // rows line up with the card beside it.

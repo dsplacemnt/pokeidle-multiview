@@ -36,7 +36,8 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
 - **Economy mode.** **ECO** on the top bar (or `Ctrl+E`) hides every slot, which keeps running
   in the background, and shows a light screen instead: a still Pokéball, what needs you
   (streams with a ⚠, IdleHub votes that are ready, each with a button) and a card per account:
-  its trainer level, its Pokémon vs the wild one (small pictures, names in the tooltip),
+  its trainer level, its Pokémon vs the wild one (small pictures, names in the tooltip), the
+  shinies met since its game loaded (**✨ 3 · Caught 1**, each one in the tooltip),
   Twitch/Kick streams open, **every bonus it has running and where each comes from** (VIP, shop
   boosts, Twitch, Kick, guild, sacrifice, raid, events, Prey; one line per effect, each source
   with its % and time left, the XP total as the game multiplies it), whether it's hunting (and
@@ -72,7 +73,9 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   ball, potion and revive, how many are left, how many go per hour and **how long they last**
   (warned in orange/red when low); kills, XP and gold per hour, what the supplies cost per hour
   and the net gold; the time to the trainer's and the active Pokémon's next level; catches and
-  catch rate. It counts since the game loaded and starts over when the hunt changes. Then its
+  catch rate; **Shinies this session**, each shiny seen with its level, time and whether it was
+  caught or fled (kept across hunts until the game reloads). The rest counts since the game loaded
+  and starts over when the hunt changes. Then its
   Twitch and Kick bonuses (time left, linked in game or not, the Kick redeem target), daily
   chores (IdleHub vote countdown with a vote button, Kick Daily Reward), its open streams and
   their warnings, last seen channel points, and an activity log of what the app did for it

@@ -143,7 +143,7 @@
   // Shinies met while this page is open (newest first): seen, caught or fled. Kept across hunt
   // changes; reported with the hunt analysis, right away when something happens.
   const shinies = [];
-  const SHINY_KEEP = 10;
+  const SHINY_KEEP = 20;
   function shinyEvent(battle, info, result) {
     let s = shinies.find((x) => x.battle === battle && battle !== undefined);
     if (!s) {

@@ -3,6 +3,27 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.35.0',
+    date: '2026-12-08',
+    notes: {
+      pt: [
+        'Shinies no modo economia: o card de cada conta mostra quantos shinies apareceram desde que o jogo abriu e quantos foram capturados (✨ 3 · Capturados 1). Passe o mouse para ver cada um com horário, nível e se foi capturado ou fugiu.',
+        'No painel de estatísticas, "Shinies nesta sessão" agora aparece sempre, com a contagem de vistos e capturados. Ela guarda até 20 shinies e some quando o jogo recarrega.',
+        'Correção: no painel, um shiny com nome comprido não passa mais da borda do card.',
+      ],
+      en: [
+        'Shinies in economy mode: each account\'s card shows how many shinies showed up since its game opened and how many were caught (✨ 3 · Caught 1). Hover it to see each one with its time, level and whether it was caught or fled.',
+        'In the stats panel, "Shinies this session" now always shows, with the count of seen and caught. It keeps up to 20 shinies and clears when the game reloads.',
+        'Fix: in the panel, a shiny with a long name no longer runs past the edge of the card.',
+      ],
+      es: [
+        'Shinies en el modo ahorro: la tarjeta de cada cuenta muestra cuántos shinies aparecieron desde que se abrió el juego y cuántos se capturaron (✨ 3 · Capturados 1). Pasa el ratón para ver cada uno con su hora, nivel y si se capturó o huyó.',
+        'En el panel de estadísticas, "Shinies en esta sesión" ahora aparece siempre, con el conteo de vistos y capturados. Guarda hasta 20 shinies y se borra cuando el juego se recarga.',
+        'Corrección: en el panel, un shiny con nombre largo ya no se sale del borde de la tarjeta.',
+      ],
+    },
+  },
+  {
     version: '0.34.0',
     date: '2026-12-08',
     notes: {

@@ -3013,6 +3013,10 @@ fn stats_reported(app: &AppHandle, id: u8, json: &str) {
     if auto.is_some() && auto != state.game_stats.get(&id).and_then(|p| p.get("auto")) {
         println!("[game] slot {id}: auto-use {}", auto.unwrap());
     }
+    // Every shiny the game page met, and what became of it, into app.log once.
+    for line in shiny_news(state.game_stats.get(&id), &stats) {
+        println!("[game] slot {id}: {line}");
+    }
     mark_hunting(&mut stats, state.game_stats.get(&id), now_ms());
     state.game_stats.insert(id, stats);
     if state.config.focus == Some(id) {
@@ -3027,6 +3031,30 @@ fn stats_reported(app: &AppHandle, id: u8, json: &str) {
     if let Some(mb) = heap {
         heavy::reading(app, id, &slot_label(id), mb);
     }
+}
+
+/// What's new in a game page's shiny list (game-watch.js, newest first) since its last report:
+/// a shiny it didn't have, or one whose result changed (seen → caught or fled). Each shiny is
+/// known by its time and name.
+fn shiny_news(before: Option<&serde_json::Value>, now: &serde_json::Value) -> Vec<String> {
+    let key = |s: &serde_json::Value| (s.get("at").and_then(|a| a.as_u64()), s.get("name").and_then(|n| n.as_str()).map(str::to_owned));
+    let result = |s: &serde_json::Value| s.get("result").and_then(|r| r.as_str()).unwrap_or("seen").to_owned();
+    let empty = Vec::new();
+    let old = before.and_then(|b| b.get("shinyList")).and_then(|l| l.as_array()).unwrap_or(&empty);
+    let Some(list) = now.get("shinyList").and_then(|l| l.as_array()) else { return Vec::new() };
+    list.iter()
+        .rev()
+        .filter_map(|s| {
+            let was = old.iter().find(|o| key(o) == key(s)).map(result);
+            let is = result(s);
+            if was.as_deref() == Some(is.as_str()) {
+                return None;
+            }
+            let name = s.get("name").and_then(|n| n.as_str()).unwrap_or("?");
+            let level = s.get("level").and_then(|l| l.as_u64()).map(|l| format!(" Lv {l}")).unwrap_or_default();
+            Some(format!("shiny {name}{level}: {is}"))
+        })
+        .collect()
 }
 
 /// A game page answered with its account's vote status: remembered, and shown in its header
@@ -4310,6 +4338,19 @@ mod sync_tests {
         assert_eq!(config.kick_priority, vec!["matta", "axt", "cogu", "yetz"]);
         assert_eq!(merge_partners(&mut config, Platform::Kick, &partners), 0);
         assert!(config.twitch_priority.is_empty());
+    }
+
+    #[test]
+    fn each_shiny_is_logged_once_per_result() {
+        let seen = serde_json::json!({ "shinyList": [{ "name": "Pikachu", "level": 12, "at": 100, "result": "seen" }] });
+        assert_eq!(shiny_news(None, &seen), vec!["shiny Pikachu Lv 12: seen"]);
+        assert!(shiny_news(Some(&seen), &seen).is_empty());
+        let caught = serde_json::json!({ "shinyList": [
+            { "name": "Eevee", "level": null, "at": 200, "result": "seen" },
+            { "name": "Pikachu", "level": 12, "at": 100, "result": "caught" },
+        ] });
+        assert_eq!(shiny_news(Some(&seen), &caught), vec!["shiny Pikachu Lv 12: caught", "shiny Eevee: seen"]);
+        assert!(shiny_news(Some(&caught), &serde_json::json!({})).is_empty());
     }
 
     #[test]

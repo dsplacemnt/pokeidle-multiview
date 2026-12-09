@@ -105,7 +105,7 @@
     button.tag.ready { color: #1a1408; background: var(--accent); height: auto; }
     button.tag.ready:hover { background: #ffd76b; }
     /* Hunt analysis: supplies table, pace tiles, next levels. */
-    .hunt-sec { display: grid; gap: 5px; }
+    .hunt-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
     .hunt-sec + .grid, .grid + .hunt-sec { margin-top: 12px; }
     .sub { font-size: 11px; font-weight: 600; color: var(--muted); }
     .supply { display: grid; grid-template-columns: minmax(0, 1fr) 58px 64px 54px; gap: 8px; align-items: center;
@@ -164,10 +164,13 @@
     .xprow .bar i { background: linear-gradient(90deg, #5aaaff, #8fd3ff); }
     .xprow.trainer .bar i { background: linear-gradient(90deg, #f2c14e, #ffd76b); }
     /* Shinies met while the game is open. */
+    .shiny-head { display: flex; align-items: baseline; gap: 8px; }
+    .shiny-head .shiny-count { margin-left: auto; font-weight: 600; color: #ffd76b; white-space: nowrap; }
+    .shiny-none { font-size: 12px; color: var(--muted); }
     .shiny-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 2px 6px 2px 2px; border-radius: 6px; background: var(--chip); }
     .shiny-row .sname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
     .shiny-row .sname small { color: var(--muted); font-weight: 500; margin-left: 4px; }
-    .shiny-row .when { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+    .shiny-row .when { flex: none; white-space: nowrap; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
     .tag.caught { color: var(--ok); background: rgba(61, 220, 132, .12); }
     .tag.fled { color: var(--bad); background: rgba(255, 138, 128, .12); }
     .tag.seen { color: #ffd76b; background: rgba(242, 193, 78, .12); }
@@ -663,11 +666,20 @@
       if (h.trainer) level(t('Trainer'), 'trainer', h.trainer);
       if (h.pokemon) level(h.pokemon.name, 'pokemon', h.pokemon);
 
-      // Shinies met while this game is open.
+      // Shinies met while this game is open (gone when it reloads): always shown, so it's clear
+      // none came yet.
       const sh = el('div', 'hunt-sec');
       const list = h.shinyList || [];
+      const shinyHead = el('div', 'sub shiny-head');
+      shinyHead.append(el('span', '', t('Shinies this session')));
       if (list.length) {
-        sh.append(el('div', 'sub', t('Shinies this session')));
+        const caught = list.filter((s) => s.result === 'caught').length;
+        shinyHead.append(el('span', 'shiny-count', t('Seen {seen} · Caught {caught}', { seen: list.length, caught })));
+      }
+      sh.append(shinyHead);
+      if (!list.length) {
+        sh.append(el('div', 'shiny-none', t('None yet: every shiny that shows up stays here, caught or not, until the game reloads.')));
+      } else {
         for (const s of list) {
           const row = el('div', 'shiny-row');
           const name = el('span', 'sname', s.name);
@@ -679,11 +691,10 @@
 
       const foot = [];
       if (h.killsPerHour === null) foot.push(t('Rates show after 5 minutes of hunting.'));
-      if (h.shinies && !list.length) foot.push(t('{n} shiny seen', { n: h.shinies }));
       if (h.wild && !h.foe) foot.push(t('Fighting {wild}', { wild: h.wild }));
       c.append(sup, grid);
       if (h.trainer || h.pokemon) c.append(lv);
-      if (list.length) c.append(sh);
+      c.append(sh);
       if (foot.length) c.append(el('div', 'hunt-foot', foot.join(' · ')));
       return c;
     }
