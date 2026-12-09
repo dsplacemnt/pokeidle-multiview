@@ -338,6 +338,10 @@ pub fn clean_twitch_priority(raw: &[String]) -> Vec<String> {
 
 /// Twitch lives each account keeps open while the Twitch priority list is in use: 1 to 8.
 pub const DEFAULT_TWITCH_LIVES: u8 = 4;
+/// Kick channels each account keeps open while the priority list is in use: 2 by default and
+/// at most, since Kick only pays channel points for 2 lives at a time per account (1 is lighter).
+pub const DEFAULT_KICK_LIVES: u8 = 2;
+pub const MAX_KICK_LIVES: u8 = 2;
 
 /// Cleans the Kick priority list typed by the user: channel names or links become lowercase
 /// slugs, invalid and repeated entries are dropped, at most MAX_KICK_PRIORITY are kept.
@@ -407,10 +411,12 @@ pub struct Config {
     #[serde(default = "enabled")]
     pub light_kick_background: bool,
     /// Kick channels in priority order. While not empty, every slot keeps the
-    /// KICK_LIVES_PER_SLOT highest ones that are live open (Kick only pays channel points for
-    /// 2 lives at a time per account) and closes its other Kick channels.
+    /// `kick_lives_per_slot` highest ones that are live open and closes its other Kick channels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kick_priority: Vec<String>,
+    /// 1 or 2 (MAX_KICK_LIVES): Kick only pays channel points for 2 lives at a time per account.
+    #[serde(default = "default_kick_lives")]
+    pub kick_lives_per_slot: u8,
     /// Twitch channels in priority order. While not empty, every slot keeps the
     /// `twitch_lives_per_slot` highest ones that are live open and closes its other Twitch
     /// channels (Twitch has no 2-stream limit on channel points).
@@ -532,8 +538,9 @@ fn default_twitch_lives() -> u8 {
     DEFAULT_TWITCH_LIVES
 }
 
-/// Kick channels each account keeps open while the priority list is in use.
-pub const KICK_LIVES_PER_SLOT: usize = 2;
+fn default_kick_lives() -> u8 {
+    DEFAULT_KICK_LIVES
+}
 
 fn enabled() -> bool {
     true
@@ -551,6 +558,7 @@ impl Default for Config {
             toolbar_hidden: false,
             light_kick_background: true,
             kick_priority: Vec::new(),
+            kick_lives_per_slot: DEFAULT_KICK_LIVES,
             twitch_priority: Vec::new(),
             twitch_lives_per_slot: DEFAULT_TWITCH_LIVES,
             kick_sync: false,
@@ -636,6 +644,7 @@ impl Config {
         self.kick_priority = clean_kick_priority(&self.kick_priority);
         self.twitch_priority = clean_twitch_priority(&self.twitch_priority);
         self.twitch_lives_per_slot = self.twitch_lives_per_slot.clamp(1, MAX_PAGES_PER_PLATFORM as u8);
+        self.kick_lives_per_slot = self.kick_lives_per_slot.clamp(1, MAX_KICK_LIVES);
         // Balances of slots that no longer exist are dropped.
         let slots: Vec<String> = self.slots.iter().map(|s| format!("{}:", s.id)).collect();
         self.balances.retain(|key, _| slots.iter().any(|s| key.starts_with(s.as_str())));
@@ -824,7 +833,7 @@ mod kick_tests {
     fn bonus_and_priority_load_and_default_off() {
         let cfg: Config = serde_json::from_str(
             r#"{"slots":[{"id":1,"zoom":1.0,"kick_bonus":"capture"},{"id":2,"zoom":1.0,"bonus":"lure"},{"id":3,"zoom":1.0}],
-                "kick_priority":["AXT","axt","matta"],"twitch_priority":["Rodil","twitch.tv/kennzy","abc"],"twitch_lives_per_slot":20}"#,
+                "kick_priority":["AXT","axt","matta"],"twitch_priority":["Rodil","twitch.tv/kennzy","abc"],"twitch_lives_per_slot":20,"kick_lives_per_slot":0}"#,
         )
         .unwrap();
         let cfg = cfg.normalized();
@@ -835,6 +844,9 @@ mod kick_tests {
         assert_eq!(cfg.kick_priority, vec!["axt", "matta"]);
         assert_eq!(cfg.twitch_priority, vec!["rodil", "kennzy"]);
         assert_eq!(cfg.twitch_lives_per_slot, MAX_PAGES_PER_PLATFORM as u8);
+        assert_eq!(cfg.kick_lives_per_slot, 1);
+        let many: Config = serde_json::from_str(r#"{"slots":[],"kick_lives_per_slot":5}"#).unwrap();
+        assert_eq!(many.normalized().kick_lives_per_slot, MAX_KICK_LIVES);
         let saved = serde_json::to_string(&cfg).unwrap();
         assert!(saved.contains(r#""bonus":{"twitch":"capture","kick":"capture"}"#) && !saved.contains("kick_bonus"));
         // A slot with no bonus writes nothing.
@@ -844,6 +856,8 @@ mod kick_tests {
         assert_eq!(fresh.twitch_lives_per_slot, DEFAULT_TWITCH_LIVES);
         let old: Config = serde_json::from_str(r#"{"slots":[]}"#).unwrap();
         assert_eq!(old.twitch_lives_per_slot, DEFAULT_TWITCH_LIVES);
+        assert_eq!(old.kick_lives_per_slot, DEFAULT_KICK_LIVES);
+        assert_eq!(fresh.kick_lives_per_slot, DEFAULT_KICK_LIVES);
     }
 }
 

@@ -3,6 +3,27 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.34.0',
+    date: '2026-12-08',
+    notes: {
+      pt: [
+        'Novo: as lives da Kick por conta não são mais fixas em 2: dá para escolher 1 (⚙ → Canais → Kick), que pesa menos no PC. O padrão e o máximo continuam 2, porque a Kick só paga pontos em 2 lives por vez por conta.',
+        'Com "Manter atualizada pelo jogo" ligado (⚙ → Canais), a lista de canais agora fica só com os parceiros do jogo: qualquer outro canal sai dela, também os adicionados à mão. Antes, um canal que não era parceiro podia ficar na lista e prender uma das 2 lives da Kick de cada conta, porque juntava pontos que não tinham onde ser gastos.',
+        'Com essa opção ligada, o campo de adicionar canal fica escondido. Para montar a lista à mão, desligue a opção.',
+      ],
+      en: [
+        'New: Kick lives per account are no longer fixed at 2: you can choose 1 (⚙ → Channels → Kick), which is lighter on the PC. The default and the maximum stay at 2, since Kick only pays points for 2 lives at a time per account.',
+        'With "Keep updated from the game" on (⚙ → Channels), the channel list now keeps only the game\'s partners: any other channel leaves it, also the ones added by hand. Before, a channel that wasn\'t a partner could stay in the list and hold one of each account\'s 2 Kick lives, because it piled up points that had nothing to be spent on.',
+        'With that option on, the add channel box is hidden. To build the list by hand, turn the option off.',
+      ],
+      es: [
+        'Nuevo: los directos de Kick por cuenta ya no están fijos en 2: puedes elegir 1 (⚙ → Canales → Kick), que carga menos la PC. El valor por defecto y el máximo siguen en 2, porque Kick solo paga puntos en 2 directos a la vez por cuenta.',
+        'Con "Mantener actualizada desde el juego" activado (⚙ → Canales), la lista de canales ahora se queda solo con los canales asociados del juego: cualquier otro canal sale de ella, también los agregados a mano. Antes, un canal que no era asociado podía quedarse en la lista y ocupar uno de los 2 directos de Kick de cada cuenta, porque juntaba puntos que no tenían en qué gastarse.',
+        'Con esa opción activada, el campo para agregar canales queda oculto. Para armar la lista a mano, desactiva la opción.',
+      ],
+    },
+  },
+  {
     version: '0.33.0',
     date: '2026-12-08',
     notes: {

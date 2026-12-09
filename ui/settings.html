@@ -116,6 +116,7 @@
     .klist .actions { display: flex; gap: 4px; flex: none; }
     .klist button { width: 26px; height: 24px; padding: 0; font-size: 13px; border-radius: 7px; }
     .kadd { display: flex; gap: 8px; }
+    .kadd[hidden] { display: none; }
     .kadd input { flex: 1; min-width: 0; background: #111318; color: var(--text); border: 1px solid #3a3f4b;
       border-radius: 8px; padding: 7px 10px; font: inherit; }
     .kadd input:focus { outline: none; border-color: var(--accent); }
@@ -341,13 +342,12 @@
     <section>
       <div class="intro">
         <h2>Kick</h2>
-        <span class="hint" data-i18n>Kick pays channel points for 2 lives at a time per account, so every account keeps 2 live channels of this list open and closes its other Kick streams: <b>the ones where it has the most points first</b>, this list's order deciding between equal ones. When one goes offline, the next takes its place (checked every 2 minutes). Empty list = you manage Kick streams by hand.</span>
+        <span class="hint" data-i18n>Every account keeps live channels of this list open, as many as you choose, and closes its other Kick streams: <b>the ones where it has the most points first</b>, this list's order deciding between equal ones. When one goes offline, the next takes its place (checked every 2 minutes). Empty list = you manage Kick streams by hand.</span>
       </div>
       <div class="options">
-        <!-- Same control as Twitch's, fixed at 2: Kick only pays points for 2 lives at a time. -->
-        <label class="row" for="kick-count" data-i18n-title title="Kick only pays channel points for 2 lives at a time per account">
-          <span><span data-i18n>Kick lives per account</span><span class="hint" data-i18n>Fixed: Kick pays points for 2 at a time.</span></span>
-          <select id="kick-count" disabled><option>2</option></select>
+        <label class="row" for="kick-count">
+          <span><span data-i18n>Kick lives per account</span><span class="hint" data-i18n>Kick pays points for 2 at a time per account: 1 or 2.</span></span>
+          <select id="kick-count"></select>
         </label>
         <label class="row"><input type="checkbox" id="kick_daily">
           <span><span data-i18n>Claim Kick's Daily Reward</span><span class="hint" data-i18n>Once a day per account, from Kick's gift button (not channel points). Off by default.</span></span></label>
@@ -485,6 +485,7 @@
     const { listen } = window.__TAURI__.event;
     const kbonus = document.getElementById('kbonus');
     const twitchCount = document.getElementById('twitch-count');
+    const kickCount = document.getElementById('kick-count');
     const NAMES = { kick: 'Kick', twitch: 'Twitch' };
     let auto = null;
 
@@ -602,10 +603,13 @@
         renderList(platform, view[platform]);
         document.getElementById(`sync-${platform}`).checked = view[platform].sync;
         document.getElementById(`sync-${platform}-hint`).textContent = view[platform].partners
-          ? t('New partner channels of the game are added at the end of the list, and the ones that leave the game are taken off (the game has {n} on {platform}).', { n: view[platform].partners, platform: NAMES[platform] })
-          : t('New partner channels of the game are added at the end of the list, and the ones that leave the game are taken off (waiting for the game to announce them).');
+          ? t("The list keeps only the game's partner channels: new ones are added at the end, and any other channel is taken off (the game has {n} on {platform}).", { n: view[platform].partners, platform: NAMES[platform] })
+          : t("The list keeps only the game's partner channels: new ones are added at the end, and any other channel is taken off (waiting for the game to announce them).");
+        // A channel added by hand would be taken off at the game's next report.
+        document.getElementById(`input-${platform}`).parentElement.hidden = view[platform].sync;
       }
       twitchCount.value = String(view.twitch.lives_per_slot);
+      kickCount.value = String(view.kick.lives_per_slot);
       // While a goal's hours are being typed, the cards aren't rebuilt under the cursor.
       const typing = draggingGoal || (kbonus.contains(document.activeElement) && document.activeElement.tagName === 'INPUT');
       if (!typing) kbonus.replaceChildren(...view.slots.map(accountCard));
@@ -1031,6 +1035,8 @@
 
     for (let n = 1; n <= 8; n++) twitchCount.append(Object.assign(document.createElement('option'), { value: String(n), textContent: String(n) }));
     twitchCount.addEventListener('change', () => apply(invoke('set_twitch_lives', { count: Number(twitchCount.value) })));
+    for (let n = 1; n <= 2; n++) kickCount.append(Object.assign(document.createElement('option'), { value: String(n), textContent: String(n) }));
+    kickCount.addEventListener('change', () => apply(invoke('set_kick_lives', { count: Number(kickCount.value) })));
 
     for (const platform of ['kick', 'twitch']) {
       const input = document.getElementById(`input-${platform}`);
@@ -1054,7 +1060,7 @@
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
 
       // "Keep updated from the game": the game announces its partner channels by itself; with
-      // this on, new ones are added at the end of the list.
+      // this on, the list keeps only them (new ones at the end).
       document.getElementById(`sync-${platform}`).addEventListener('change', (e) => {
         const before = auto ? auto[platform].priority.length : 0;
         invoke('set_sync', { platform, on: e.target.checked })

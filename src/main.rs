@@ -72,7 +72,7 @@ use tauri::{
 };
 
 use config::{
-    Config, Bonus, Platform, SavedPanel, SlotConfig, SlotMode, KICK_LIVES_PER_SLOT, MAX_PAGES_PER_PLATFORM,
+    Config, Bonus, Platform, SavedPanel, SlotConfig, SlotMode, MAX_PAGES_PER_PLATFORM,
     MAX_SLOTS,
 };
 use layout::Rect;
@@ -2745,7 +2745,7 @@ fn manage_platform(app: &AppHandle, platform: Platform) {
         let logged_out: Vec<u8> =
             state.logins.iter().filter(|((_, p), on)| *p == platform && !**on).map(|((id, _), _)| *id).collect();
         let (priority, per_slot) = match platform {
-            Platform::Kick => (state.config.kick_priority.clone(), KICK_LIVES_PER_SLOT),
+            Platform::Kick => (state.config.kick_priority.clone(), usize::from(state.config.kick_lives_per_slot)),
             Platform::Twitch => (state.config.twitch_priority.clone(), usize::from(state.config.twitch_lives_per_slot)),
         };
         let previous = state.live.get(&platform).cloned().unwrap_or_default();
@@ -3989,7 +3989,7 @@ fn automation_view(app: &AppHandle) -> AutomationView {
         kick: PriorityView {
             priority: state.config.kick_priority.clone(),
             live: live(Platform::Kick),
-            lives_per_slot: KICK_LIVES_PER_SLOT,
+            lives_per_slot: usize::from(state.config.kick_lives_per_slot),
             sync: state.config.kick_sync,
             partners: partners(Platform::Kick),
             watching: watching(Platform::Kick),
@@ -4183,20 +4183,22 @@ fn merge_partners(config: &mut Config, platform: Platform, partners: &[String]) 
     list.len() - before
 }
 
-/// Takes off `platform`'s priority list the channels that stopped being partners of the game:
-/// they were in the partner list it announced last time (`known_partners`) and aren't in
-/// `partners` now, or the game marks them inactive. A channel the player added by hand, never
-/// a partner, stays. Returns the channels taken off.
-fn drop_former_partners(config: &mut Config, platform: Platform, partners: &[String], inactive: &[String]) -> Vec<String> {
-    let known = config.known_partners.get(&platform).cloned().unwrap_or_default();
-    let gone: Vec<String> =
-        known.iter().chain(inactive.iter()).filter(|c| !partners.contains(c)).cloned().collect();
+/// Takes off `platform`'s priority list every channel that isn't a partner of the game now:
+/// not in `partners`, or marked inactive. With sync on the list holds only the game's
+/// partners, also channels added by hand: elsewhere there is no bonus to redeem, and the
+/// points piling up there made every account keep such a channel open. An empty `partners`
+/// (not announced yet) takes nothing off. Returns the channels taken off.
+fn drop_non_partners(config: &mut Config, platform: Platform, partners: &[String], inactive: &[String]) -> Vec<String> {
+    if partners.is_empty() {
+        return Vec::new();
+    }
+    let keep = |c: &String| partners.contains(c) && !inactive.contains(c);
     let list = match platform {
         Platform::Kick => &mut config.kick_priority,
         Platform::Twitch => &mut config.twitch_priority,
     };
-    let removed: Vec<String> = list.iter().filter(|c| gone.contains(c)).cloned().collect();
-    list.retain(|c| !gone.contains(c));
+    let removed: Vec<String> = list.iter().filter(|c| !keep(c)).cloned().collect();
+    list.retain(|c| keep(c));
     removed
 }
 
@@ -4246,8 +4248,8 @@ fn game_reported(app: &AppHandle, id: u8, json: &str) {
         }
         let platform = report.platform;
         let (added, removed) = if sync_on(&state.config, platform) && !report.channels.is_empty() {
-            // Former partners go first, so new ones fit in the list's limit.
-            let removed = drop_former_partners(&mut state.config, platform, &report.channels, &report.inactive);
+            // Non-partners go first, so new ones fit in the list's limit.
+            let removed = drop_non_partners(&mut state.config, platform, &report.channels, &report.inactive);
             (merge_partners(&mut state.config, platform, &report.channels), removed)
         } else {
             (0, Vec::new())
@@ -4269,7 +4271,7 @@ fn game_reported(app: &AppHandle, id: u8, json: &str) {
             }
         }
         for channel in &removed {
-            let text = format!("{}: {channel} is no longer a partner in the game: taken off the priority list", platform.name());
+            let text = format!("{}: {channel} isn't a partner channel in the game: taken off the priority list", platform.name());
             println!("[sync] {text}");
             for id in state.config.slots.iter().map(|s| s.id).collect::<Vec<_>>() {
                 log_event(&mut state, id, text.clone());
@@ -4311,41 +4313,41 @@ mod sync_tests {
     }
 
     #[test]
-    fn only_former_partners_leave_the_list() {
+    fn only_partners_stay_in_the_list() {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
         let mut config = Config {
             // "mine" was added by hand (never a partner); "surskity" was a partner.
             kick_priority: s(&["axt", "surskity", "mine", "matta"]),
             ..Config::default()
         };
-        config.known_partners.clear();
-        // No partner list known yet: nobody leaves (except what the game marks inactive).
-        assert!(drop_former_partners(&mut config, Platform::Kick, &s(&["axt", "matta"]), &[]).is_empty());
-        assert_eq!(drop_former_partners(&mut config, Platform::Kick, &s(&["axt", "matta"]), &s(&["surskity"])), s(&["surskity"]));
-        assert_eq!(config.kick_priority, s(&["axt", "mine", "matta"]));
-        // Known partners: the one that drops out leaves, the hand-added one stays.
-        config.known_partners.insert(Platform::Kick, s(&["axt", "matta"]));
-        assert_eq!(drop_former_partners(&mut config, Platform::Kick, &s(&["axt"]), &[]), s(&["matta"]));
-        assert_eq!(config.kick_priority, s(&["axt", "mine"]));
+        // No partner list announced yet: nobody leaves.
+        assert!(drop_non_partners(&mut config, Platform::Kick, &[], &s(&["axt"])).is_empty());
+        assert_eq!(config.kick_priority, s(&["axt", "surskity", "mine", "matta"]));
+        // Hand-added and former partners both leave; the user's order stays.
+        assert_eq!(drop_non_partners(&mut config, Platform::Kick, &s(&["matta", "axt", "yetz"]), &[]), s(&["surskity", "mine"]));
+        assert_eq!(config.kick_priority, s(&["axt", "matta"]));
+        // A partner the game marks inactive leaves too.
+        assert_eq!(drop_non_partners(&mut config, Platform::Kick, &s(&["axt", "matta"]), &s(&["matta"])), s(&["matta"]));
+        assert_eq!(config.kick_priority, s(&["axt"]));
         assert!(config.twitch_priority.is_empty());
     }
 
     #[test]
-    fn a_config_from_before_drops_surskity_but_not_unknown_channels() {
-        // A 0.30.0 config: no known_partners saved, so it starts from the built-in list.
+    fn a_channel_never_announced_leaves_too() {
+        // yulla was in the list but never in the game's partner list: it used to stay forever.
         let mut config: Config =
             serde_json::from_str(r#"{"kick_priority":["axt","surskity","yulla"],"twitch_priority":["rodil","surskity11"]}"#).unwrap();
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
         let kick_now = s(&["axt", "rodil", "yetz"]);
-        assert_eq!(drop_former_partners(&mut config, Platform::Kick, &kick_now, &[]), s(&["surskity"]));
-        assert_eq!(config.kick_priority, s(&["axt", "yulla"]));
-        assert_eq!(drop_former_partners(&mut config, Platform::Twitch, &s(&["rodil"]), &[]), s(&["surskity11"]));
+        assert_eq!(drop_non_partners(&mut config, Platform::Kick, &kick_now, &[]), s(&["surskity", "yulla"]));
+        assert_eq!(config.kick_priority, s(&["axt"]));
+        assert_eq!(drop_non_partners(&mut config, Platform::Twitch, &s(&["rodil"]), &[]), s(&["surskity11"]));
         assert_eq!(config.twitch_priority, s(&["rodil"]));
     }
 }
 
-/// "Keep updated from the game" for a platform's priority list. Turning it on adds the
-/// partners the game has already announced right away.
+/// "Keep updated from the game" for a platform's priority list. Turning it on brings the list
+/// in line with the partners the game has already announced right away.
 #[tauri::command]
 fn set_sync(app: AppHandle, platform: Platform, on: bool) -> AutomationView {
     automation_changed(&app, |state| {
@@ -4355,6 +4357,7 @@ fn set_sync(app: AppHandle, platform: Platform, on: bool) -> AutomationView {
         }
         if on {
             let partners = state.partners.get(&platform).cloned().unwrap_or_default();
+            drop_non_partners(&mut state.config, platform, &partners, &[]);
             merge_partners(&mut state.config, platform, &partners);
         }
     })
@@ -4364,6 +4367,14 @@ fn set_sync(app: AppHandle, platform: Platform, on: bool) -> AutomationView {
 fn set_twitch_lives(app: AppHandle, count: u8) -> AutomationView {
     automation_changed(&app, |state| {
         state.config.twitch_lives_per_slot = count.clamp(1, MAX_PAGES_PER_PLATFORM as u8);
+    })
+}
+
+/// How many Kick lives each account keeps open: 1 or 2 (Kick pays points for 2 at a time).
+#[tauri::command]
+fn set_kick_lives(app: AppHandle, count: u8) -> AutomationView {
+    automation_changed(&app, |state| {
+        state.config.kick_lives_per_slot = count.clamp(1, config::MAX_KICK_LIVES);
     })
 }
 
@@ -4699,6 +4710,7 @@ fn main() {
             get_automation,
             set_priority,
             set_twitch_lives,
+            set_kick_lives,
             set_bonus,
             set_goals,
             copy_redeem_to_all,

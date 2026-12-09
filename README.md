@@ -138,8 +138,8 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
     starts.
 - **Kick priority list (⚙ → Kick).** Kick pays channel points for 2 lives at a time per account
   (measured: with 4 Kick lives open, each account earned on exactly 2). List your Kick
-  channels in order and every account keeps the **2 highest ones that are live** open, closing
-  its other Kick streams. Kick's public channel API is checked every 2 minutes: when a channel
+  channels in order and every account keeps the **2 highest ones that are live** open (or just 1,
+  your choice), closing its other Kick streams. Kick's public channel API is checked every 2 minutes: when a channel
   goes offline the next live one takes its place, and a higher one that goes live takes over.
   The stream you are looking at is never closed. An empty list leaves Kick streams to you.
 - **Twitch priority list (⚙ → Twitch).** Same idea for Twitch, which has no 2-stream limit:
