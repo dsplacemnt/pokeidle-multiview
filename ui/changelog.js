@@ -3,6 +3,24 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.35.1',
+    date: '2026-12-09',
+    notes: {
+      pt: [
+        'Correção: contas "só streams" não mostram mais o aviso "o jogo não contou o resgate". O jogo delas roda em outro PC, então o app nunca via o bônus chegar e avisava à toa.',
+        'A Kick às vezes credita o bônus mais de 45 min depois. Agora, se o jogo contar um resgate que já tinha sido dado como perdido, o log da conta avisa: "o jogo contou o resgate de …, com atraso".',
+      ],
+      en: [
+        'Fix: "streams only" accounts no longer show "the game didn\'t count the redeem". Their game runs on another PC, so the app never saw the bonus arrive and warned for nothing.',
+        'Kick sometimes credits the bonus more than 45 min later. Now, if the game counts a redeem already reported as lost, the account log says so: "the game counted the redeem of … after all".',
+      ],
+      es: [
+        'Corrección: las cuentas "solo streams" ya no muestran el aviso "el juego no contó el canje". Su juego corre en otro PC, así que la app nunca veía llegar el bono y avisaba sin motivo.',
+        'Kick a veces acredita el bono más de 45 min después. Ahora, si el juego cuenta un canje que ya se había dado por perdido, el registro de la cuenta lo avisa: "el juego contó el canje de …, con retraso".',
+      ],
+    },
+  },
+  {
     version: '0.35.0',
     date: '2026-12-08',
     notes: {

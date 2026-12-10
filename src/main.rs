@@ -1620,10 +1620,12 @@ fn create_page(
                     let state = title_app.state::<Mutex<AppState>>();
                     let mut state = state.lock().unwrap();
                     log_event(&mut state, id, format!("{channel}{message}"));
-                    // Kept until the game counts it (goals mode adds its hours meanwhile).
-                    if let Some((bonus, hours, reward)) = pending::parse(message) {
+                    // Kept until the game counts it (goals mode adds its hours meanwhile). Not for
+                    // a streams-only slot: its game runs elsewhere, so no credit is ever seen here.
+                    let game_here = state.config.slots.iter().any(|s| s.id == id && !s.streams_only);
+                    if let (true, Some((bonus, hours, reward))) = (game_here, pending::parse(message)) {
                         let what = format!("{channel}{reward}");
-                        let redeem = pending::Redeem { at: now_ms(), bonus, hours, what };
+                        let redeem = pending::Redeem { at: now_ms(), bonus, hours, what, lost: false };
                         state.pending.entry((id, platform)).or_default().push(redeem);
                     }
                 }
@@ -3698,6 +3700,9 @@ fn check_lost_redeems(app: &AppHandle) {
     let state = app.state::<Mutex<AppState>>();
     let mut state = state.lock().unwrap();
     let now = now_ms();
+    // A slot that became streams-only keeps no game here to count its redeems.
+    let game_here: Vec<u8> = state.config.slots.iter().filter(|s| !s.streams_only).map(|s| s.id).collect();
+    state.pending.retain(|(id, _), _| game_here.contains(id));
     let mut lost = Vec::new();
     for (&(id, _), waiting) in state.pending.iter_mut() {
         lost.extend(pending::expired(waiting, now).into_iter().map(|r| (id, r)));
@@ -4260,17 +4265,31 @@ fn game_reported(app: &AppHandle, id: u8, json: &str) {
         let bonus_changed = before != Some(ends);
         // Each change of the game's bonus times goes to the log, to check later that every
         // redeem was counted (the game takes from a few minutes to half an hour for Kick's).
-        if bonus_changed {
-            let was = before.map_or("unknown".to_string(), |b| b.describe(now));
+        // (Reconnects resend the same times a few ms apart: only a visible change is logged.)
+        let was = before.map_or("unknown".to_string(), |b| b.describe(now));
+        if bonus_changed && was != ends.describe(now) {
             println!("[bonus] slot {id}: {} bonus now {} (was {was})", report.platform.name(), ends.describe(now));
         }
         // The redeems the new time accounts for are counted. (With no earlier time, as on the
         // first report after a start, what was added can't be told: they keep waiting.)
         if let (true, Some(before)) = (bonus_changed, before) {
             if let Some(waiting) = state.pending.get_mut(&(id, report.platform)) {
+                let mut late = Vec::new();
                 for redeem in pending::credit(waiting, before, ends, now) {
                     let mins = (now - redeem.at) / 60_000;
                     println!("[bonus] slot {id}: the game counted {} after {mins} min", redeem.what);
+                    if redeem.lost {
+                        let (channel, reward) = redeem.what.split_once(": ").unwrap_or(("", &redeem.what));
+                        late.push(if channel.is_empty() {
+                            format!("The game counted the redeem of {reward} after all ({mins} min later)")
+                        } else {
+                            format!("{channel}: the game counted the redeem of {reward} after all ({mins} min later)")
+                        });
+                    }
+                }
+                // The player was told it was lost: say it came after all.
+                for text in late {
+                    log_event(&mut state, id, text);
                 }
             }
         }
