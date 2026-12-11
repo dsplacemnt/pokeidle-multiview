@@ -452,6 +452,10 @@ pub struct Config {
     /// a start that kept the CPU full, or the loading screen's "Open more slowly".
     #[serde(default)]
     pub gentle_start: bool,
+    /// Download "/hunt for PokeIdle" from the Chrome Web Store and keep it updated (hunt_store.rs),
+    /// for players without it in a browser. Off by default.
+    #[serde(default)]
+    pub hunt_store: bool,
     /// The last day (days since 1970, UTC: Kick's daily rewards reset at 00:00 UTC) each slot's
     /// Kick Daily Reward was claimed or found already claimed.
     #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
@@ -568,6 +572,7 @@ impl Default for Config {
             follows: std::collections::HashMap::new(),
             kick_daily: false,
             gentle_start: false,
+            hunt_store: false,
             kick_daily_done: std::collections::HashMap::new(),
             vote_slots: Vec::new(),
             vote_slot: None,

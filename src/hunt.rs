@@ -78,6 +78,33 @@ pub fn sort_version_dirs(names: &[String]) -> Vec<String> {
     parsed.into_iter().map(|(_, _, n)| n.clone()).collect()
 }
 
+/// Compares two dotted versions ("1.0.31" vs "1.0.4") number by number; a missing part counts
+/// as 0. Anything that isn't a number sorts below every version.
+pub fn cmp_versions(a: &str, b: &str) -> Ordering {
+    let parse = |v: &str| v.split('.').map(|s| s.parse::<u64>().ok()).collect::<Option<Vec<_>>>();
+    match (parse(a), parse(b)) {
+        (Some(x), Some(y)) => {
+            for i in 0..x.len().max(y.len()) {
+                match x.get(i).unwrap_or(&0).cmp(y.get(i).unwrap_or(&0)) {
+                    Ordering::Equal => continue,
+                    other => return other,
+                }
+            }
+            Ordering::Equal
+        }
+        (Some(_), None) => Ordering::Greater,
+        (None, Some(_)) => Ordering::Less,
+        (None, None) => Ordering::Equal,
+    }
+}
+
+/// The "version" in an unpacked extension's manifest.json.
+pub fn manifest_version(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
+    let manifest: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    manifest.get("version")?.as_str().map(str::to_owned)
+}
+
 /// Returns the folder of the newest valid installed copy (one that has a manifest.json).
 pub fn resolve_hunt_extension_dir() -> Option<PathBuf> {
     let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
@@ -164,6 +191,14 @@ mod tests {
     fn sorts_numerically_and_by_counter() {
         let sorted = sort_version_dirs(&s(&["0.9.0_0", "0.10.0_0", "0.10.0_1", "junk", "1.0_x"]));
         assert_eq!(sorted, s(&["0.10.0_1", "0.10.0_0", "0.9.0_0"]));
+    }
+
+    #[test]
+    fn versions_compare_number_by_number() {
+        assert_eq!(cmp_versions("1.0.31", "1.0.4"), Ordering::Greater);
+        assert_eq!(cmp_versions("1.0", "1.0.0"), Ordering::Equal);
+        assert_eq!(cmp_versions("0.9", "1.0"), Ordering::Less);
+        assert_eq!(cmp_versions("junk", "0.1"), Ordering::Less);
     }
 
     #[test]

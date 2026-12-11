@@ -92,6 +92,61 @@
   // ticked for automatic use, each list in the order the game uses them, and the switches.
   const game = { auto: null, balls: {}, items: null, itemsAt: 0, xp: null, xpStart: null, xpNext: null, level: null, pokemon: null, hunt: null, wild: null, wildInfo: null, gold: null };
 
+  // The account beyond the hunt, for economy mode: PvP rank (estado.pvp, and the "pvp" replies
+  // the game's own PvP screen asks for, which also carry the ranking position), the PvP auto
+  // queue, gems ("orbs") and diamonds, VIP and Pokédex. Only read, never asked for.
+  const acct = { pvp: null, pos: null, of: null, queue: null, gems: null, diamonds: null, vip: null, vipEnds: null, dex: null };
+  function onAccount(state) {
+    if ('pvp' in state) acct.pvp = state.pvp && typeof state.pvp === 'object' ? state.pvp : null;
+    if (state.automation && 'pvpAutoFila' in state.automation) acct.queue = !!state.automation.pvpAutoFila;
+    if (Number.isFinite(Number(state.orbs)) && state.orbs !== null) acct.gems = Number(state.orbs);
+    if (Number.isFinite(Number(state.diamonds)) && state.diamonds !== null) acct.diamonds = Number(state.diamonds);
+    if (state.loja && typeof state.loja === 'object' && 'vip' in state.loja) {
+      acct.vip = !!state.loja.vip;
+      acct.vipEnds = Number(state.loja.vipAte) || null;
+    }
+    // Species caught: the Pokédex keys with a capture (the game's own count also folds a few
+    // alternate forms together, so it can differ by a little). The whole Pokédex comes in
+    // "pokedex", then only what changed in "dexMud" and what's gone in "dexFora"
+    // (shared/estado-delta.mjs).
+    let dexChanged = false;
+    if (state.pokedex && typeof state.pokedex === 'object') { dex = { ...state.pokedex }; dexChanged = true; }
+    if (dex && state.dexMud && typeof state.dexMud === 'object') { Object.assign(dex, state.dexMud); dexChanged = true; }
+    if (dex && Array.isArray(state.dexFora)) { for (const k of state.dexFora) delete dex[k]; dexChanged = true; }
+    if (dexChanged) acct.dex = Object.values(dex).filter((d) => d && Number(d.c) > 0).length;
+    // The game's type of the day (diaSazonal, switches at 18:00), logged by the app when it
+    // changes: shows whether a game already open gets the new one without a reload.
+    if ('diaSazonal' in state) acct.day = (state.diaSazonal && state.diaSazonal.tipo) || null;
+  }
+  let dex = null;
+  function onPvpReply(m) {
+    if (m.rank !== undefined) acct.pvp = m.rank && typeof m.rank === 'object' ? m.rank : null;
+    if (m.posicao !== undefined) acct.pos = Number(m.posicao) || null;
+    if (m.totalClassificados !== undefined) acct.of = Number(m.totalClassificados) || null;
+  }
+  // As sent: times on the PC's clock.
+  function accountReport() {
+    const local = (t) => (Number(t) > 0 ? Math.round(Number(t) - serverOffset) : null);
+    const r = acct.pvp;
+    const pvp = r ? {
+      tier: typeof r.tierId === 'string' ? r.tierId : null,
+      div: r.divisaoNum ? String(r.divisaoNum) : '',
+      pr: Number.isFinite(Number(r.pontos)) ? Number(r.pontos) : null,
+      next: r.ate != null && Number.isFinite(Number(r.ate)) ? Number(r.ate) : null,
+      wins: Number(r.vitorias) || 0,
+      losses: Number(r.derrotas) || 0,
+      games: Number(r.partidas) || 0,
+      streak: Number(r.sequencia) || 0,
+      shield: Number(r.escudo) > 0,
+      decayAt: local(r.decaiEm),
+      // Elite points but no Master slot free yet (the game shows Diamond III then).
+      waiting: !!r.aguardandoVaga,
+      pos: Number(r.posicao) || acct.pos,
+      of: acct.of,
+    } : null;
+    return { pvp, queue: acct.queue, gems: acct.gems, diamonds: acct.diamonds, vip: acct.vip, vipEnds: local(acct.vipEnds), dex: acct.dex, day: acct.day };
+  }
+
   // Sprites for the panel, cut from the game's own sprite sheets: the game's sprites.mjs module
   // (already loaded by the page, so this costs no download) knows where each Pokémon's frames
   // are. Each looktype is reported once: "[multiview-sprite] {"look":60006,"src":…,"x":…}".
@@ -407,6 +462,8 @@
       auto: game.auto,
       // Every bonus the account has running and where it comes from (economy mode).
       boosts: boosts(),
+      // PvP rank, gems, diamonds, VIP and Pokédex (economy mode).
+      account: accountReport(),
     };
     const text = JSON.stringify(stats);
     if (text === statsSent) return;
@@ -730,10 +787,12 @@
     const battle = data.includes('"batalha"');
     const catalog = data.includes('"catalogoBolas"');
     const preyMsg = data.includes('"prey');
-    if (!battle && !catalog && !preyMsg && !data.includes('"estado"')) return;
+    const pvpMsg = data.includes('"pvp"');
+    if (!battle && !catalog && !preyMsg && !pvpMsg && !data.includes('"estado"')) return;
     let message;
     try { message = JSON.parse(data); } catch { return; }
     if (!message) return;
+    if (message.t === 'pvp') onPvpReply(message);
     if (Array.isArray(message.hunts)) onHunts(message.hunts);
     // Every welcome (a new connection, or another account logged in) sends the cards again,
     // even unchanged: while the game was away the app stopped trusting the old ones.
@@ -771,6 +830,7 @@
     if (!state) return;
     autoHunt?.state();
     onState(state, message.t === 'welcome' || !!state.cheio);
+    onAccount(state);
     const locked = state.automation?.pokemonTravado;
     if (Array.isArray(locked)) collection = locked.map(Number).filter(Number.isFinite);
     if (state.pokemons || state.pkMud || state.pkFora || 'activeId' in state || Array.isArray(locked)) monsChanged();

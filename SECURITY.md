@@ -14,7 +14,9 @@ look.
   read out (`scripts/game-watch.js`, which only listens to what the game already sends the
   page).
 - **What goes out over the network:** the pages you open (PokeIdle, Twitch, Kick), and GitHub
-  (to look for updates). No telemetry, no analytics, no servers of ours.
+  (to look for updates); and the Chrome Web Store if you turn on "Download /hunt from the Chrome
+  Web Store" (the package is checked against the developer's signature before it's used). No
+  telemetry, no analytics, no servers of ours.
 - **Game, Twitch and Kick pages can't talk to the app.** Only the app's own pages (top bar,
   slot headers, Settings) can call it; the game pages report through brief title changes the
   app reads, and the app decides what to do with them.

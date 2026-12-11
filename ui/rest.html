@@ -80,8 +80,28 @@
       background: var(--row); border-radius: 10px; padding: 10px 12px; }
     .account .line { display: flex; align-items: center; gap: 8px; min-height: 24px; }
     .account .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-    .account .hunt { font-size: 12px; font-variant-numeric: tabular-nums; }
-    .res.gold { margin-left: auto; }
+    /* The hunt line has its own band, set off from the bonuses like the items below it. */
+    .account .hunt { font-size: 12px; font-variant-numeric: tabular-nums; border-top: 1px solid var(--line); padding-top: 8px; }
+    /* Right of the hunt line: VIP, Pokédex, gold, gems, diamonds. */
+    .wallet { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; flex: none; }
+    .res.vip.warn { box-shadow: inset 0 0 0 1px rgba(255, 183, 77, .6); }
+    .res.vip.warn small { color: #ffb74d; font-weight: 700; }
+    /* PvP rank beside the trainer's level, in a box of its own: a "PVP" label (like the bonus
+       labels), then the emblem, tier and PR. Everything centred on one line (line-height 1). */
+    .pvp { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px 0 8px; border-radius: 11px;
+      box-shadow: inset 0 0 0 1px var(--line); flex: none; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+      font-variant-numeric: tabular-nums; cursor: default; }
+    .pvp .plabel { font-size: 10px; font-weight: 700; letter-spacing: .06em; color: var(--muted); padding-right: 6px;
+      border-right: 1px solid var(--line); height: 12px; display: inline-flex; align-items: center; }
+    .pvp img { width: 18px; height: 18px; object-fit: contain; flex: none; display: block; margin-right: -2px; }
+    .pvp .tname { color: var(--text); }
+    .pvp small { color: var(--muted); font-size: 11px; font-weight: 500; flex: none; }
+    .pvp .unranked { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center;
+      justify-content: center; flex: none; font-size: 10px; color: var(--muted); box-shadow: inset 0 0 0 1px #3a3f4b; }
+    .pvp .queue { color: var(--ok); font-size: 11px; flex: none; }
+    .pvp .decay { color: #ffb74d; font-size: 11px; font-weight: 700; flex: none; }
+    .pvp.warn { box-shadow: inset 0 0 0 1px rgba(255, 183, 77, .6); }
+    .notice.vip .icon { color: #ffb74d; }
     /* Items: a section per kind (balls, potions, revives), side by side: balls and revives as
        wide as they need, potions (most accounts tick several) the rest. */
     .kinds { display: flex; align-items: flex-start; gap: 0;
@@ -156,7 +176,7 @@
     .boosts .empty { color: #5b6170; height: 22px; display: inline-flex; align-items: center; }
     /* The name line: the account, its trainer level, then (right) the fight and the streams. */
     .account .line .name { flex: 0 1 auto; }
-    .account .line .tlvl { display: inline-flex; align-items: center; gap: 8px; flex: none; font-size: 12px;
+    .account .line .tlvl { display: inline-flex; align-items: center; gap: 8px; flex: none; font-size: 12px; line-height: 1;
       font-variant-numeric: tabular-nums; }
     .account .line .tlvl::before { content: ''; width: 1px; height: 14px; background: var(--line); }
     .account .line .spacer { flex: 1; min-width: 4px; }
@@ -182,6 +202,16 @@
       .res.src .pkind { display: none; }
       .shinies .long { display: none; }
       .shinies .short { display: inline; }
+      /* The name line keeps room for the account's name: the box stays, its label goes, and
+         the level shows without its %. */
+      .pvp .plabel, .tlvl .tpct { display: none; }
+      .pvp { padding-left: 4px; }
+    }
+    /* Very narrow cards: gems and diamonds go too, so the hunt's place still shows, and the PvP
+       chip keeps its emblem and tier (PR in the tooltip), so the account's name still shows. */
+    @container (max-width: 480px) {
+      .res.gems, .res.diamonds { display: none; }
+      .pvp small, .account .line .fight { display: none; }
     }
     .spr { position: relative; flex: none; overflow: hidden; display: inline-flex; align-items: center; justify-content: center;
       width: 26px; height: 26px; }
@@ -325,18 +355,10 @@
         status.title = t('No kills in the last few minutes');
       }
       line.append(status);
-      // Gold: what the account has, and the net per hour (gold earned minus supplies used).
-      if (h.gold !== null && h.gold !== undefined) {
-        const gold = el('span', 'res gold');
-        gold.append(gameIcon(GOLD_ICON, t('Gold')), compact(h.gold));
-        if (h.netPerHour !== null && h.netPerHour !== undefined) {
-          gold.append(el('small', h.netPerHour < 0 ? 'neg' : 'pos', `${h.netPerHour >= 0 ? '+' : ''}${compact(h.netPerHour)}/h`));
-        }
-        gold.title = h.netPerHour !== null && h.netPerHour !== undefined
-          ? t('Gold: {gold} · net {net} per hour (earned minus supplies used)', { gold: compact(h.gold), net: compact(h.netPerHour) })
-          : t('Gold: {gold}', { gold: compact(h.gold) });
-        line.append(gold);
-      }
+      // VIP, Pokédex, then gold (what the account has, and the net per hour: gold earned minus
+      // supplies used), gems and diamonds.
+      const wallet = walletEl(h, now);
+      if (wallet) line.append(wallet);
       return [line, itemSections(h)];
     }
 
@@ -582,6 +604,125 @@
       return chip;
     }
 
+    // PvP: the game's tiers (ids, from where each starts in PR) and their names as the game
+    // gives them, in one text so "Gold" doesn't take the gold coin's translation.
+    const TIERS = [['bronze', 0], ['prata', 300], ['ouro', 600], ['platina', 900], ['diamante', 1200], ['mestre', 1500], ['graomestre', 1500], ['challenger', 1500]];
+    const ELITE = ['mestre', 'graomestre', 'challenger'];
+    const DIVS = ['I', 'II', 'III'];
+    const PLACEMENT = 5;
+    const DECAY_WARN = 3 * 3600000;
+    function tierName(id) {
+      const names = t('Bronze|Silver|Gold|Platinum|Diamond|Master|Grandmaster|Challenger').split('|');
+      const i = TIERS.findIndex(([k]) => k === id);
+      return names[i] || id || '?';
+    }
+    // Short form for the chip: tier letters (per language, so Silver and Platinum don't clash)
+    // and the division as a number: Diamond III → D3, Grandmaster → GM.
+    function tierShort(id, div) {
+      const short = t('B|S|G|P|D|M|GM|C').split('|');
+      const i = TIERS.findIndex(([k]) => k === id);
+      const n = DIVS.indexOf(div);
+      return `${short[i] || tierName(id)}${n >= 0 ? n + 1 : ''}`;
+    }
+    // The rank a number of PR falls in (as the game works it out), for "N PR to …".
+    function rankAt(pr) {
+      if (pr >= 1500) return tierName('mestre');
+      let i = 0;
+      for (let k = 0; k < 5; k++) if (pr >= TIERS[k][1]) i = k;
+      return `${tierName(TIERS[i][0])} ${DIVS[Math.min(2, Math.floor((pr - TIERS[i][1]) / 100))]}`;
+    }
+    const prText = (n) => `${compact(n)} ${t('RP')}`;
+
+    // The account's PvP rank beside its level: the game's emblem, tier and PR. Placement games
+    // first ("3/5"); amber with the clock when an elite rank drops within 3 h.
+    function pvpEl(slot, state, now) {
+      const a = state.hunts?.[slot.id]?.account;
+      const p = a?.pvp;
+      if (!p) return null;
+      const chip = el('span', 'pvp');
+      chip.append(el('span', 'plabel', 'PVP'));
+      const lines = [];
+      if (p.games < PLACEMENT || !p.tier) {
+        chip.append(el('span', 'unranked', '?'), el('span', 'tname', `${p.games}/${PLACEMENT}`));
+        lines.push(t('PvP: unranked · placement match {n} of {total}', { n: p.games, total: PLACEMENT }));
+      } else {
+        const label = `${tierName(p.tier)}${p.div ? ` ${p.div}` : ''}`;
+        chip.append(gameIcon(`/img/ranks/${p.tier}.webp`, label), el('span', 'tname', tierShort(p.tier, p.div)));
+        if (p.pr !== null) chip.append(el('small', '', prText(p.pr)));
+        lines.push(`PvP: ${label}${p.pr !== null ? ` · ${prText(p.pr)}` : ''}`);
+        // How far up: PR to the next division, or (with elite points) places in the ranking,
+        // as the game counts them: Master = top 500, Grandmaster = top 250, Challenger = top 100.
+        const above = { mestre: ['graomestre', 250], graomestre: ['challenger', 100] }[p.tier];
+        if (p.waiting || (p.pr !== null && p.pr >= 1500 && p.tier === 'diamante')) {
+          if (p.pos) lines.push(t('Elite points, but the {slots} Master places are taken: {n} places to go', { slots: 500, n: compact(Math.max(1, p.pos - 500)) }));
+        } else if (above && p.pos > above[1]) {
+          lines.push(t('{n} places to {rank}', { n: compact(p.pos - above[1]), rank: tierName(above[0]) }));
+        } else if (p.next !== null && p.pr !== null && p.next > p.pr) {
+          lines.push(t('{n} to {rank}', { n: prText(p.next - p.pr), rank: rankAt(p.next) }));
+        }
+      }
+      const total = p.wins + p.losses;
+      if (total) lines.push(`${t('{w}W / {l}L', { w: compact(p.wins), l: compact(p.losses) })} · ${Math.round((p.wins / total) * 100)}%`);
+      if (p.streak) lines.push(t(p.streak > 0 ? 'Winning streak: {n}' : 'Losing streak: {n}', { n: Math.abs(p.streak) }));
+      if (p.pos) lines.push(p.of ? t('Ranking: #{pos} of {total}', { pos: compact(p.pos), total: compact(p.of) }) : t('Ranking: #{pos}', { pos: compact(p.pos) }));
+      if (p.shield) lines.push(t('Demotion shield: the next loss at the tier floor won\'t drop it'));
+      if (ELITE.includes(p.tier) && p.decayAt) {
+        const ms = p.decayAt - now;
+        if (ms > 0) {
+          lines.push(t('Drops to Diamond in {time} without a ranked match', { time: left(ms) }));
+          if (ms < DECAY_WARN) {
+            chip.classList.add('warn');
+            chip.append(el('span', 'decay', `⏳ ${left(ms)}`));
+          }
+        }
+      }
+      if (a.queue !== null && a.queue !== undefined) {
+        lines.push(a.queue ? t('PvP auto queue: on') : t('PvP auto queue: off'));
+        if (a.queue) chip.append(el('span', 'queue', '⚔'));
+      }
+      chip.title = lines.join('\n');
+      return chip;
+    }
+
+    // Right of the hunt line: VIP, Pokédex, gold, gems and diamonds.
+    function walletEl(h, now) {
+      const box = el('span', 'wallet');
+      const a = h.account || {};
+      if (a.vip) {
+        const ms = a.vipEnds ? a.vipEnds - now : null;
+        const vip = el('span', 'res vip' + (ms !== null && ms < 86400000 ? ' warn' : ''));
+        vip.append(gameIcon('/assets/site/assets/loja/vip.png', 'VIP'));
+        if (ms !== null && ms > 0) vip.append(el('small', '', left(ms)));
+        vip.title = ms !== null && ms > 0 ? t('VIP: ends in {time}', { time: left(ms) }) : t('VIP: active');
+        box.append(vip);
+      }
+      if (a.dex !== null && a.dex !== undefined) {
+        const dex = el('span', 'res dex');
+        dex.append(gameIcon('/assets/site/assets/ui/menu-pokedex.png', 'Pokédex'), compact(a.dex));
+        dex.title = t('Pokédex: {n} species caught', { n: compact(a.dex) });
+        box.append(dex);
+      }
+      if (h.gold !== null && h.gold !== undefined) {
+        const gold = el('span', 'res gold');
+        gold.append(gameIcon(GOLD_ICON, t('Gold')), compact(h.gold));
+        if (h.netPerHour !== null && h.netPerHour !== undefined) {
+          gold.append(el('small', h.netPerHour < 0 ? 'neg' : 'pos', `${h.netPerHour >= 0 ? '+' : ''}${compact(h.netPerHour)}/h`));
+        }
+        gold.title = h.netPerHour !== null && h.netPerHour !== undefined
+          ? t('Gold: {gold} · net {net} per hour (earned minus supplies used)', { gold: compact(h.gold), net: compact(h.netPerHour) })
+          : t('Gold: {gold}', { gold: compact(h.gold) });
+        box.append(gold);
+      }
+      for (const [key, icon, name] of [['gems', '/img/moeda-gema.png', t('Gems')], ['diamonds', '/img/moeda-diamante.png', t('Diamonds')]]) {
+        if (a[key] === null || a[key] === undefined) continue;
+        const c = el('span', `res ${key}`);
+        c.append(gameIcon(icon, name), compact(a[key]));
+        c.title = `${name}: ${compact(a[key])}`;
+        box.append(c);
+      }
+      return box.children.length ? box : null;
+    }
+
     function left(ms) {
       if (ms < 60000) return '<1m';
       const m = Math.floor(ms / 60000);
@@ -655,6 +796,19 @@
             t('Show'), () => invoke('focus_slot', { id: slot.id }),
             [t('Not today'), () => invoke('dismiss_prey', { id: slot.id }), t("Hide this account's Prey reminder until 18:00 (Brasília)")]));
         }
+        // An elite PvP rank about to drop, and VIP about to end.
+        const acc = slot.streams_only ? null : state.hunts?.[slot.id]?.account;
+        const decayIn = acc?.pvp && ELITE.includes(acc.pvp.tier) && acc.pvp.decayAt ? acc.pvp.decayAt - now : 0;
+        if (decayIn > 0 && decayIn < DECAY_WARN) {
+          rows.push(notice('warn', '⏳', t('{name}: PvP rank drops in {time}', { name: names[slot.id], time: left(decayIn) }),
+            t('24 h without a ranked match drop Master and above to the top of Diamond: one ranked match resets the clock'),
+            t('Show'), () => invoke('focus_slot', { id: slot.id })));
+        }
+        const vipIn = acc?.vip && acc.vipEnds ? acc.vipEnds - now : 0;
+        if (vipIn > 0 && vipIn < 86400000) {
+          rows.push(notice('vip', '⌛', t('{name}: VIP ends in {time}', { name: names[slot.id], time: left(vipIn) }),
+            t('Renew it in the game\'s shop to keep its bonuses'), t('Show'), () => invoke('focus_slot', { id: slot.id })));
+        }
         const vote = state.vote?.[slot.id];
         if (vote && vote.readyAt && vote.readyAt <= now) {
           rows.push(notice('vote', '★', t('IdleHub vote ready'), t('{name} can vote now (+1 toward a diamond)', { name: names[slot.id] }),
@@ -683,11 +837,14 @@
         if (tr && tr.level !== null && tr.level !== undefined) {
           const lv = el('span', 'lvl tlvl');
           const text = el('span');
-          text.append(el('b', '', `Lv ${tr.level}`), tr.pct !== null && tr.pct !== undefined ? ` · ${tr.pct}%` : '');
+          text.append(el('b', '', `Lv ${tr.level}`));
+          if (tr.pct !== null && tr.pct !== undefined) text.append(el('span', 'tpct', ` · ${tr.pct}%`));
           lv.append(text);
           lv.title = t('Trainer level');
           row.append(lv);
         }
+        const pvp = slot.streams_only ? null : pvpEl(slot, state, now);
+        if (pvp) row.append(pvp);
         row.append(el('span', 'spacer'));
         const pages = state.panels?.[slot.id]?.pages || [];
         const lives = el('span', 'streams');

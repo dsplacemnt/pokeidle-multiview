@@ -28,6 +28,7 @@ mod game;
 mod gentle;
 mod goals;
 mod hunt;
+mod hunt_store;
 mod kick;
 mod twitch;
 mod layout;
@@ -2595,6 +2596,38 @@ fn set_settings(app: AppHandle, settings: Settings) {
     }
 }
 
+/// Settings → Automations: "/hunt from the Chrome Web Store" (see hunt_store.rs).
+#[tauri::command]
+fn hunt_store_view(app: AppHandle) -> hunt_store::StoreView {
+    hunt_store::view(&app)
+}
+
+/// Turns the Web Store copy on (checks right away) or off (the copy stays on disk, unused).
+#[tauri::command]
+fn set_hunt_store(app: AppHandle, on: bool) -> hunt_store::StoreView {
+    {
+        let state = app.state::<Mutex<AppState>>();
+        let mut state = state.lock().unwrap();
+        state.config.hunt_store = on;
+        save_and_publish(&app, &state);
+    }
+    println!("[hunt] Chrome Web Store copy turned {}", if on { "on" } else { "off" });
+    if on {
+        hunt_store::check_now();
+    }
+    hunt_store::view(&app)
+}
+
+#[tauri::command]
+fn hunt_store_check() {
+    hunt_store::check_now();
+}
+
+#[tauri::command]
+fn hunt_store_restart(app: AppHandle) {
+    hunt_store::restart(&app);
+}
+
 /// Where a `w`×`h` window goes to be centered over the main window (logical px); None when the
 /// main window is minimized, hidden or can't be read (then the screen's center is used).
 fn centered_over(main: &tauri::Window, w: f64, h: f64) -> Option<(f64, f64)> {
@@ -3014,6 +3047,19 @@ fn stats_reported(app: &AppHandle, id: u8, json: &str) {
     let auto = stats.get("auto").filter(|a| !a.is_null());
     if auto.is_some() && auto != state.game_stats.get(&id).and_then(|p| p.get("auto")) {
         println!("[game] slot {id}: auto-use {}", auto.unwrap());
+    }
+    // The PvP rank economy mode shows, into app.log when it changes.
+    let pvp = stats.get("account").and_then(|a| a.get("pvp")).filter(|p| !p.is_null());
+    let pvp_before = state.game_stats.get(&id).and_then(|p| p.get("account")).and_then(|a| a.get("pvp"));
+    if pvp.is_some() && pvp != pvp_before {
+        println!("[game] slot {id}: pvp {}", pvp.unwrap());
+    }
+    // The type of the day (switches at 18:00), into app.log when it changes: tells whether an
+    // open game gets the new one by itself (and /hunt with it) or only after a reload.
+    let day = stats.get("account").and_then(|a| a.get("day")).and_then(|d| d.as_str());
+    let day_before = state.game_stats.get(&id).and_then(|p| p.get("account")).and_then(|a| a.get("day")).and_then(|d| d.as_str());
+    if let Some(day) = day.filter(|d| Some(*d) != day_before) {
+        println!("[game] slot {id}: type of the day {day} (was {})", day_before.unwrap_or("-"));
     }
     // Every shiny the game page met, and what became of it, into app.log once.
     for line in shiny_news(state.game_stats.get(&id), &stats) {
@@ -3913,8 +3959,17 @@ fn next_redeem(state: &AppState, slot: &SlotConfig) -> NextRedeem {
     NextRedeem { kick: bonus_now(state, slot, Platform::Kick), twitch: bonus_now(state, slot, Platform::Twitch) }
 }
 
-/// Slot `id`'s last seen balances, most first.
+/// Slot `id`'s last seen balances, most first. Only channels of the platform's priority list
+/// show (an empty list = streams managed by hand: all of them): `balances` keeps every channel
+/// ever seen, and one that left the list (a former partner) would stay on top forever.
 fn slot_points(config: &Config, id: u8) -> Vec<(Platform, String, u64)> {
+    let listed = |platform: Platform, channel: &str| {
+        let list = match platform {
+            Platform::Kick => &config.kick_priority,
+            Platform::Twitch => &config.twitch_priority,
+        };
+        list.is_empty() || list.iter().any(|c| c == channel)
+    };
     let mut out: Vec<(Platform, String, u64)> = config
         .balances
         .iter()
@@ -3927,7 +3982,7 @@ fn slot_points(config: &Config, id: u8) -> Vec<(Platform, String, u64)> {
                 _ => return None,
             };
             let channel = parts.next()?.to_string();
-            (slot == id).then_some((platform, channel, *points))
+            (slot == id && listed(platform, &channel)).then_some((platform, channel, *points))
         })
         .collect();
     out.sort_by(|a, b| b.2.cmp(&a.2).then(a.1.cmp(&b.1)));
@@ -4404,6 +4459,19 @@ mod sync_tests {
         assert_eq!(drop_non_partners(&mut config, Platform::Twitch, &s(&["rodil"]), &[]), s(&["surskity11"]));
         assert_eq!(config.twitch_priority, s(&["rodil"]));
     }
+
+    #[test]
+    fn points_show_only_channels_still_in_the_list() {
+        let mut config: Config = serde_json::from_str(
+            r#"{"kick_priority":["axt"],"balances":{"1:kick:axt":10,"1:kick:yulla":2500,"1:twitch:surskity11":3600,"2:kick:axt":5}}"#,
+        )
+        .unwrap();
+        // Empty Twitch list = streams by hand: every channel shows.
+        let shown = |c: &Config| slot_points(c, 1).into_iter().map(|(_, ch, _)| ch).collect::<Vec<_>>();
+        assert_eq!(shown(&config), vec!["surskity11", "axt"]);
+        config.twitch_priority = vec!["rodil".into()];
+        assert_eq!(shown(&config), vec!["axt"]);
+    }
 }
 
 /// "Keep updated from the game" for a platform's priority list. Turning it on brings the list
@@ -4539,9 +4607,19 @@ fn main() {
             let config = Config::load(&config_path);
             // MULTIVIEW_EXTENSION_DIR points at any unpacked extension instead of /hunt, which
             // lets the extension path be tested on a PC that doesn't have /hunt installed.
-            let source = std::env::var_os("MULTIVIEW_EXTENSION_DIR")
-                .map(PathBuf::from)
-                .or_else(hunt::resolve_hunt_extension_dir);
+            // Otherwise the newest of the app's own Web Store copy (when that option is on) and a
+            // browser's (see hunt_store.rs).
+            let source = match std::env::var_os("MULTIVIEW_EXTENSION_DIR").map(PathBuf::from) {
+                Some(dir) => {
+                    hunt_store::set_loaded(Some("custom"), hunt::manifest_version(&dir));
+                    Some(dir)
+                }
+                None => hunt_store::choose(&base, config.hunt_store).map(|(dir, from, version)| {
+                    println!("[hunt] /hunt {} from the {}", version.as_deref().unwrap_or("?"), if from == "store" { "Chrome Web Store copy" } else { "browser" });
+                    hunt_store::set_loaded(Some(from), version);
+                    dir
+                }),
+            };
             let hunt_dir = match source {
                 None => {
                     println!("[hunt] \"/hunt for PokeIdle\" not found in any installed browser.");
@@ -4557,6 +4635,7 @@ fn main() {
                     }
                     Err(e) => {
                         eprintln!("[hunt] could not copy {}: {e}", src.display());
+                        hunt_store::set_loaded(None, None);
                         None
                     }
                 },
@@ -4673,6 +4752,7 @@ fn main() {
 
             tray::create(&handle)?;
             updater::start(handle.clone());
+            hunt_store::start(&handle);
             tray::update_tooltip(&handle);
             {
                 let state = handle.state::<Mutex<AppState>>();
@@ -4797,6 +4877,10 @@ fn main() {
             support::open_referral,
             support::open_discord,
             updater::get_update,
+            hunt_store_view,
+            set_hunt_store,
+            hunt_store_check,
+            hunt_store_restart,
             updater::check_update,
             updater::install_update,
             splash::get_splash,

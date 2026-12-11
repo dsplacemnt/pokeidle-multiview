@@ -244,10 +244,14 @@
     .about .primary { color: #1a1408; background: var(--accent); border-color: var(--accent); font-weight: 600; }
     .about .primary:hover { background: #ffd76b; }
     .about .sub { display: grid; gap: 2px; padding-top: 12px; border-top: 1px solid var(--line); }
-    .about .update-row { display: flex; align-items: center; gap: 10px; }
-    .about .update-row .hint { flex: 1; margin: 0; }
-    .about .update-row button { flex: none; padding: 5px 10px; font-size: 12.5px; }
-    .about .update-row .hint.new { color: var(--accent); font-weight: 600; }
+    .update-row { display: flex; align-items: center; gap: 10px; }
+    .update-row .hint { flex: 1; margin: 0; min-width: 0; }
+    .update-row button { flex: none; padding: 5px 10px; font-size: 12.5px; }
+    .update-row .hint.new { color: var(--accent); font-weight: 600; }
+    .update-row .hint.bad { color: #ff8a80; }
+    /* Automations: where /hunt comes from, above the accounts. */
+    .hunt-src { display: grid; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--row); margin-bottom: 14px; }
+    .hunt-src .update-row { padding-left: 27px; }
     .account .pt { font-variant-numeric: tabular-nums; }
   </style>
   <script src="i18n.js"></script>
@@ -380,6 +384,15 @@
     <section>
       <h2 data-i18n>Automatic hunt</h2>
       <span class="hint" data-i18n>Changes hunts by itself, following the rules you choose for each account: pick an XP bonus and say what to hunt above and below it. The numbers come from the /hunt extension, for the Pokémon in the field. It waits for the fight to end, and a hunt you pick by hand stays until the bonus crosses your %. In Outland hunts it always keeps the highest Outland the level allows (same hunts, more rare drops).</span>
+      <div class="hunt-src">
+        <label class="row"><input type="checkbox" id="hunt_store">
+          <span><span data-i18n>Download /hunt from the Chrome Web Store</span><span class="hint" data-i18n>For PCs without the extension in a browser: the app downloads the published version, checks its signature and looks for updates every 6 hours. A new version is used from the next start.</span></span></label>
+        <div class="update-row">
+          <span class="hint" id="hunt-status"></span>
+          <button id="hunt-restart" data-i18n hidden>Restart now</button>
+          <button id="hunt-check" data-i18n>Check now</button>
+        </div>
+      </div>
       <div id="kauto"></div>
     </section>
    </div>
@@ -825,7 +838,7 @@
           busy: [t('Waiting: the account is in the Center, a house, a boss or the Safari'), ''],
           none: [t('No hunt there that this Pokémon can win at this level'), 'bad'],
           refused: [t('The game did not accept going to {where}: trying again in a few minutes', { where }), 'bad'],
-          'no-extension': [t('The /hunt extension is not loaded: install it in a browser on this PC and open the app again'), 'bad'],
+          'no-extension': [t('The /hunt extension is not loaded: turn on "Download /hunt from the Chrome Web Store" above, or install it in a browser on this PC, and open the app again'), 'bad'],
           error: [t('Could not work out the best hunt: trying again'), 'bad'],
         }[now.status] || [t('Waiting for the game…'), ''];
         state.append(el('span', `hint ${tone}`, line));
@@ -1209,6 +1222,44 @@
     listen('update', (e) => renderUpdate(e.payload));
     invoke('get_update').then(renderUpdate);
     I18N.onChange(() => renderUpdate());
+
+    // Where /hunt comes from: a browser on this PC, or the app's own Chrome Web Store copy
+    // (hunt_store.rs). The slots load a new copy at the next start.
+    const huntBox = document.getElementById('hunt_store');
+    const huntStatus = document.getElementById('hunt-status');
+    const huntCheck = document.getElementById('hunt-check');
+    const huntRestart = document.getElementById('hunt-restart');
+    let huntView = null;
+    function renderHunt(v) {
+      huntView = v || huntView;
+      v = huntView;
+      if (!v) return;
+      huntBox.checked = v.on;
+      huntCheck.hidden = !v.on;
+      huntRestart.hidden = !v.pending;
+      const from = { store: t('from the Chrome Web Store'), browser: t('from a browser on this PC'), custom: t('from a test folder') }[v.source] || '';
+      const running = v.loaded ? t('Using /hunt {v}, {from}', { v: v.loaded, from }) : t('/hunt is not loaded');
+      let text = running, cls = '';
+      if (v.checking) text = t('Checking…');
+      else if (v.pending) {
+        text = v.on && v.installed && v.installed !== v.loaded
+          ? t('/hunt {v} is ready: it is used from the next start', { v: v.installed })
+          : running + ' · ' + t('restart to change it');
+        cls = 'new';
+      } else if (v.on && v.error) { text = running + ' · ' + t("Couldn't check for updates"); cls = 'bad'; }
+      else if (v.on && v.checked_at) text = running + ' · ' + t('up to date');
+      huntStatus.className = 'hint ' + cls;
+      huntStatus.textContent = text;
+      huntStatus.title = v.error ? I18N.text(v.error) : '';
+    }
+    huntBox.addEventListener('change', () => {
+      invoke('set_hunt_store', { on: huntBox.checked }).then((v) => { renderHunt(v); flash(t('Saved')); }).catch((e) => flash(String(e)));
+    });
+    huntCheck.addEventListener('click', () => { renderHunt({ ...(huntView || {}), checking: true }); invoke('hunt_store_check'); });
+    huntRestart.addEventListener('click', () => invoke('hunt_store_restart'));
+    listen('hunt-store', (e) => renderHunt(e.payload));
+    invoke('hunt_store_view').then(renderHunt);
+    I18N.onChange(() => renderHunt());
     // The app sends fresh live statuses after every check.
     listen('automation', (e) => render(e.payload));
 

@@ -1,6 +1,6 @@
 [package]
 name = "pokeidle-multiview"
-version = "0.35.1"
+version = "0.36.0"
 description = "Up to 4 isolated pokeidle.io sessions in a single window"
 edition = "2021"
 license = "MIT"
@@ -22,6 +22,10 @@ tauri-plugin-opener = "2"
 ureq = { version = "3", features = ["platform-verifier"] }
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 tauri-plugin-updater = "2"
+# "/hunt for PokeIdle" from the Chrome Web Store (hunt_store.rs): the package's signature
+# (RSA + SHA-256, as Chrome checks it) and its files (a zip).
+rsa = { version = "0.9", features = ["sha2"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 # WebView2 (Windows): permissions, shortcuts inside pages, crash recovery, mute, memory level.
 [target.'cfg(windows)'.dependencies]

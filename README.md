@@ -207,6 +207,13 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   [the extension](https://chromewebstore.google.com/detail/hunt-for-pokeidle/mhnplloljgchpfpcpbhmcokmnefodjnh)
   is installed in a Chromium browser on the PC (Chrome, Edge, Brave, Vivaldi, Opera, Comet,
   including Beta/Nightly/Dev channels), the newest copy is loaded into every slot at startup.
+  Without a browser copy, turn on **⚙ → Automations → Download /hunt from the Chrome Web Store**
+  (off by default): the app asks the Web Store's update server (the one Chrome asks) a minute
+  after starting and every 6 hours, downloads a newer package, checks it like Chrome does (the
+  store's SHA-256 and the developer's RSA signature, tied to the extension's id) and unpacks it.
+  A new version is used from the next start ("Restart now" in Settings). When both exist, the
+  newer of the two is loaded. Nothing is shipped with the app: each player downloads the
+  published extension.
 - **Automatic hunt (⚙ → Automations).** Per account, pick an XP bonus % (trainer or Pokémon) and
   what to hunt at or above it and below it: most XP, kills or gold, anywhere or in one region,
   or stay where it is. When the bonus crosses the % (and stays there for a minute) the account
@@ -337,6 +344,7 @@ These environment variables only apply to **debug** builds, except
 | Each slot's browser data (cookies, logins, storage) | `%LOCALAPPDATA%\io.pokeidle-multiview.app\slots\slot-N\` |
 | The app's log (what it did, errors; ⚙ → About → Copy diagnostic) | `%LOCALAPPDATA%\io.pokeidle-multiview.app\logs\app.log` |
 | Copy of the /hunt extension | `%LOCALAPPDATA%\io.pokeidle-multiview.app\extensions\` |
+| /hunt downloaded from the Chrome Web Store (when turned on) | `%LOCALAPPDATA%\io.pokeidle-multiview.app\hunt-store\<version>\` |
 | Window size and position | `%APPDATA%\io.pokeidle-multiview.app\.window-state.json` |
 
 On Linux the same files are under `~/.local/share/io.pokeidle-multiview.app/`.
@@ -358,6 +366,7 @@ src/whatsnew.rs  patch notes window after an update
 src/resources.rs CPU/memory meter of the app and its WebView2 processes
 src/power.rs     keeps Windows awake while streams run
 src/hunt.rs      finds the installed /hunt extension and copies it for WebView2
+src/hunt_store.rs  downloads /hunt from the Chrome Web Store, checks its signature, keeps it updated
 src/channels.rs  recognizes Twitch/Kick channel links
 src/game.rs      game connection warnings and the Pokémon sprites for the stats panel
 src/chests.rs    pauses the Twitch chests while Twitch refuses them
@@ -390,7 +399,8 @@ Some details that are easy to miss:
   use password and code instead of the Windows passkey prompt. This only affects pages inside
   the app, not your browsers.
 - The app reads Chromium browser profile folders **only** to find an installed /hunt extension.
-  It has no telemetry. Besides the pages you open, it only contacts GitHub (to look for updates).
+  It has no telemetry. Besides the pages you open, it only contacts GitHub (to look for updates)
+  and, if you turn that option on, the Chrome Web Store (to download /hunt).
 - Known limitation: popup windows opened from inside a page are not covered by the navigation
   guard.
 - More, and how to check a download (SHA256SUMS.txt in every release), in
@@ -405,11 +415,6 @@ Some details that are easy to miss:
   long-time players unaware of features (shortcuts, goals, the automatic hunt, vote and Prey
   reminders, the slot modes): clearer hints where each thing lives, and a way to see what's
   available without digging through Settings.
-- **/hunt without installing it in a browser.** Today the extension is loaded only if it's
-  installed in a Chromium browser on the PC. The plan is for the app to get it by itself and let
-  the player turn it on or off in Settings. It's someone else's extension, so this needs either
-  its author's permission to ship it with the app, or the app fetching the published version
-  from the Chrome Web Store when the player turns it on.
 
 ## Disclaimer
 

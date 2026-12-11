@@ -3,6 +3,30 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.36.0',
+    date: '2026-12-10',
+    notes: {
+      pt: [
+        '/hunt sem instalar no navegador: em ⚙ → Automações, ligue "Baixar a /hunt da Chrome Web Store". O app baixa a versão publicada, confere a assinatura do desenvolvedor e procura atualizações a cada 6 horas. Uma versão nova vale a partir do próximo início (o botão "Reiniciar agora" aparece). Se a /hunt também estiver num navegador, vale a mais nova.',
+        'Modo economia: o card de cada conta mostra o rank PvP (por exemplo, D3 com os pontos), com aviso quando um rank de elite está para cair, e um ⚔ quando a fila automática está ligada. Passe o mouse para ver vitórias, sequência, posição no ranking e quanto falta para o próximo rank.',
+        'Modo economia: ao lado do ouro aparecem o VIP (com o tempo que falta), as espécies da Pokédex, as gemas e os diamantes. Um aviso aparece quando o VIP está para acabar.',
+        'Correção: em Configurações → Contas, os pontos de cada conta não mostram mais canais que saíram da lista sincronizada.',
+      ],
+      en: [
+        '/hunt without installing it in a browser: in ⚙ → Automations, turn on "Download /hunt from the Chrome Web Store". The app downloads the published version, checks the developer\'s signature and looks for updates every 6 hours. A new version is used from the next start (a "Restart now" button shows up). If /hunt is also in a browser, the newer one is used.',
+        'Economy mode: each account\'s card shows its PvP rank (for example, D3 with its points), with a warning when an elite rank is about to drop, and a ⚔ when the auto queue is on. Hover it to see wins, streak, ranking position and what\'s left to the next rank.',
+        'Economy mode: next to the gold come VIP (with the time left), the Pokédex species, gems and diamonds. A warning shows when VIP is about to end.',
+        'Fix: in Settings → Accounts, each account\'s points no longer show channels that left the synced list.',
+      ],
+      es: [
+        '/hunt sin instalarla en un navegador: en ⚙ → Automatizaciones, activa "Descargar /hunt de la Chrome Web Store". La app descarga la versión publicada, verifica la firma del desarrollador y busca actualizaciones cada 6 horas. Una versión nueva se usa desde el próximo inicio (aparece el botón "Reiniciar ahora"). Si /hunt también está en un navegador, se usa la más nueva.',
+        'Modo ahorro: la tarjeta de cada cuenta muestra su rango PvP (por ejemplo, D3 con sus puntos), con aviso cuando un rango élite está por bajar, y un ⚔ cuando la cola automática está activa. Pasa el ratón para ver victorias, racha, posición en el ranking y cuánto falta para el siguiente rango.',
+        'Modo ahorro: junto al oro aparecen el VIP (con el tiempo que queda), las especies de la Pokédex, las gemas y los diamantes. Aparece un aviso cuando el VIP está por terminar.',
+        'Corrección: en Configuración → Cuentas, los puntos de cada cuenta ya no muestran canales que salieron de la lista sincronizada.',
+      ],
+    },
+  },
+  {
     version: '0.35.1',
     date: '2026-12-09',
     notes: {
