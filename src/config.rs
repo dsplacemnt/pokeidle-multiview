@@ -452,6 +452,10 @@ pub struct Config {
     /// a start that kept the CPU full, or the loading screen's "Open more slowly".
     #[serde(default)]
     pub gentle_start: bool,
+    /// The automatic hunt of every account is paused from the top bar (each account keeps its own
+    /// on/off and rules, and goes on from them when it's resumed).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_hunt_paused: bool,
     /// Download "/hunt for PokeIdle" from the Chrome Web Store and keep it updated (hunt_store.rs),
     /// for players without it in a browser. Off by default.
     #[serde(default)]
@@ -572,6 +576,7 @@ impl Default for Config {
             follows: std::collections::HashMap::new(),
             kick_daily: false,
             gentle_start: false,
+            auto_hunt_paused: false,
             hunt_store: false,
             kick_daily_done: std::collections::HashMap::new(),
             vote_slots: Vec::new(),
@@ -589,6 +594,37 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Some account has its automatic hunt on (paused or not).
+    pub fn any_auto_hunt(&self) -> bool {
+        self.slots.iter().any(|s| !s.streams_only && s.auto_hunt.is_some_and(|a| a.on))
+    }
+
+    /// What slot `id`'s game page is told: its rules, turned off while everything is paused.
+    /// None = never set up, or its game isn't open here.
+    pub fn auto_hunt_now(&self, id: u8) -> Option<AutoHunt> {
+        let rules = self.slots.iter().find(|s| s.id == id && !s.streams_only)?.auto_hunt?;
+        Some(AutoHunt { on: rules.on && !self.auto_hunt_paused, ..rules })
+    }
+
+    /// Slot `id`'s automatic hunt is on but held by the pause (not turned off by the player).
+    pub fn auto_hunt_held(&self, id: u8) -> bool {
+        self.auto_hunt_paused && self.slots.iter().any(|s| s.id == id && !s.streams_only && s.auto_hunt.is_some_and(|a| a.on))
+    }
+
+    /// Changes one account's rules. Turning on the only automatic hunt starts it: a pause left
+    /// from before, whose button is gone while none is on, doesn't hold it back.
+    pub fn set_auto_hunt(&mut self, id: u8, next: AutoHunt) {
+        if !self.any_auto_hunt() {
+            self.auto_hunt_paused = false;
+        }
+        if let Some(slot) = self.slots.iter_mut().find(|s| s.id == id && !s.streams_only) {
+            slot.auto_hunt = Some(match slot.auto_hunt {
+                Some(now) => now.changed(next),
+                None => next.clamped(),
+            });
+        }
+    }
+
     /// Reads the file and normalizes it; a missing or broken file gives the defaults.
     pub fn load(path: &Path) -> Config {
         std::fs::read_to_string(path)
@@ -751,6 +787,38 @@ mod tests {
         assert!(slot.game_only && !slot.streams_only);
         // The usual mode writes nothing new to the file.
         assert!(!serde_json::to_string(&SlotConfig::new(1)).unwrap().contains("_only"));
+    }
+
+    #[test]
+    fn pausing_every_auto_hunt_keeps_each_accounts_rules() {
+        let on = AutoHunt { on: true, pct: Some(100), of: XpOf::Trainer, above: best_xp(), below: outland_kills() };
+        let off = AutoHunt { on: false, ..on };
+        let mut cfg = Config { slots: vec![SlotConfig::new(1), SlotConfig::new(2), SlotConfig::new(3)], ..Config::default() };
+        assert!(!cfg.any_auto_hunt());
+        cfg.set_auto_hunt(1, on);
+        cfg.set_auto_hunt(2, off);
+        assert!(cfg.any_auto_hunt());
+        cfg.auto_hunt_paused = true;
+        assert_eq!(cfg.auto_hunt_now(1), Some(off));
+        assert_eq!(cfg.slots[0].auto_hunt, Some(on));
+        // Held by the pause isn't the same as turned off: account 2 stays off after it.
+        assert!(cfg.auto_hunt_held(1));
+        assert!(!cfg.auto_hunt_held(2));
+        // Another account turned on while paused waits for the play button too.
+        cfg.set_auto_hunt(2, on);
+        assert!(cfg.auto_hunt_paused);
+        cfg.auto_hunt_paused = false;
+        assert_eq!(cfg.auto_hunt_now(1), Some(on));
+        assert_eq!(cfg.auto_hunt_now(3), None);
+        // All turned off while paused: the next one turned on starts right away.
+        cfg.auto_hunt_paused = true;
+        cfg.set_auto_hunt(1, off);
+        cfg.set_auto_hunt(2, off);
+        cfg.set_auto_hunt(1, on);
+        assert_eq!(cfg.auto_hunt_now(1), Some(on));
+        // Files from before the pause load, and an unused pause isn't written.
+        assert!(!serde_json::to_string(&Config::default()).unwrap().contains("auto_hunt_paused"));
+        assert!(!serde_json::from_str::<Config>("{}").unwrap().auto_hunt_paused);
     }
 
     #[test]

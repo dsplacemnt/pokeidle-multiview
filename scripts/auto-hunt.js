@@ -188,7 +188,17 @@ window.__multiviewHuntSetup = (io) => {
     },
     freeAt(t) { freeAt = Number(t) || 0; },
     // fresh: the player just changed it in Settings (a page load isn't).
+    // next.paused: on, but held by the top bar's ⏸. Nothing is switched, and a hunt picked by
+    // hand before the pause still holds after it (until the bonus crosses the %, as always).
     set(next, fresh) {
+      const paused = !!(next && next.paused);
+      // Picked by hand moments before the pause: no tick has noticed it yet.
+      if (paused && cfg && mode && lastSlug) {
+        try {
+          const e = window.__pokeidleHunt.calculo.eu();
+          if (e.huntSlug && e.huntSlug !== lastSlug && e.huntSlug !== asked?.slug && !busyPlace(e)) setManual(mode);
+        } catch {}
+      }
       cfg = next && next.on ? { pct: Number(next.pct) || 0, of: next.of, above: next.above, below: next.below } : null;
       holdUntil = fresh ? Date.now() + HOLD : 0;
       mode = null;
@@ -196,7 +206,7 @@ window.__multiviewHuntSetup = (io) => {
       asked = null;
       tier = null;
       outland = null;
-      if (fresh || !cfg) setManual(null);
+      if (!paused && (fresh || !cfg)) setManual(null);
       // Hunts changed while it was off, or before this choice, are not a pick against it.
       if (fresh || !cfg) { switchedAt = 0; lastSlug = null; }
       sent = '';

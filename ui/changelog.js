@@ -3,6 +3,30 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.37.0',
+    date: '2026-12-12',
+    notes: {
+      pt: [
+        'Pausar e retomar a hunt automática de todas as contas com um clique: o botão ⏸/▶ fica à direita na barra do topo (ou use Ctrl+P, que dá para mudar em ⚙ → Atalhos). Na pausa, as contas continuam caçando onde estão, só não trocam de hunt sozinhas. No play, cada uma volta com as suas regras: quem estava desligada continua desligada, e uma hunt que você escolheu na mão antes da pausa é respeitada. Lives, baús e resgates não param.',
+        'O botão fica dourado enquanto está pausado e só aparece se alguma conta tiver a hunt automática ligada.',
+        'Correção: com dois monitores, o app minimizado podia ir parar na barra de tarefas do outro monitor, e parecia ter ido para a bandeja. Agora o botão fica na barra do monitor onde a janela estava.',
+        'Em janelas estreitas, os nomes das contas na barra do topo encolhem mais, para caber mais contas à vista.',
+      ],
+      en: [
+        'Pause and resume the automatic hunt of every account with one click: the ⏸/▶ button is on the right of the top bar (or use Ctrl+P, which you can change in ⚙ → Shortcuts). While paused, the accounts keep hunting where they are, they just don\'t switch hunts by themselves. On play, each one goes back to its own rules: the ones that were off stay off, and a hunt you picked by hand before the pause is respected. Streams, chests and redeems don\'t stop.',
+        'The button is gold while paused, and only shows if some account has the automatic hunt on.',
+        'Fix: with two monitors, the minimized app could end up on the other monitor\'s taskbar, as if it had gone to the tray. Now its button stays on the taskbar of the monitor the window was on.',
+        'In narrow windows, the account names on the top bar shrink further, so more accounts stay in sight.',
+      ],
+      es: [
+        'Pausar y reanudar la hunt automática de todas las cuentas con un clic: el botón ⏸/▶ está a la derecha en la barra superior (o usa Ctrl+P, que puedes cambiar en ⚙ → Atajos). En pausa, las cuentas siguen cazando donde están, solo que no cambian de hunt por sí solas. Al reanudar, cada una vuelve con sus reglas: las que estaban desactivadas siguen desactivadas, y se respeta una hunt que elegiste a mano antes de la pausa. Los streams, cofres y canjes no se detienen.',
+        'El botón se ve dorado mientras está en pausa y solo aparece si alguna cuenta tiene la hunt automática activada.',
+        'Corrección: con dos monitores, la app minimizada podía acabar en la barra de tareas del otro monitor, como si se hubiera ido a la bandeja. Ahora su botón queda en la barra del monitor donde estaba la ventana.',
+        'En ventanas estrechas, los nombres de las cuentas en la barra superior se encogen más, para que quepan más cuentas a la vista.',
+      ],
+    },
+  },
+  {
     version: '0.36.0',
     date: '2026-12-10',
     notes: {

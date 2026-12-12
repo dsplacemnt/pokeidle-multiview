@@ -63,7 +63,7 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   and every WebView2 process it started), like Task Manager adds them up.
 - **Keyboard shortcuts.** ⚙ → Shortcuts lists them and lets you change each one (click it,
   press the new keys; Delete turns it off). Defaults: `Ctrl+1`…`Ctrl+4` show a slot, `Ctrl+E` turns
-  economy mode on or off, `Ctrl+Shift+R` reloads every
+  economy mode on or off, `Ctrl+P` pauses or resumes every automatic hunt, `Ctrl+Shift+R` reloads every
   game page and `Ctrl+T` opens a new slot. They work in every page of the app, games and
   streams included. Keys taken by another action move to the new one (the other turns off).
 - **What's new.** After an update, a small window lists what changed since the version you had

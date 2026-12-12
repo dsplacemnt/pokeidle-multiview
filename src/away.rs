@@ -11,7 +11,9 @@
 //! - minimized by anything, it just goes back off-screen;
 //! - its taskbar button is a stand-in: a small window of its own that really is minimized
 //!   (Windows never hands the focus to those either). Restoring the stand-in (its taskbar button,
-//!   Alt+Tab) brings the main window back; closing it closes the main window.
+//!   Alt+Tab) brings the main window back; closing it closes the main window. It's kept on the
+//!   main window's screen: with several, Windows can show a button only on the taskbar of the
+//!   screen its window is on.
 //!
 //! In the tray there's no taskbar button at all; the tray icon brings the window back. Either
 //! way the window returns where it was, with the same size and maximized state.
@@ -334,7 +336,17 @@ fn stand_in(window: &Window, shown: bool) {
         }
         STAND_IN.store(hwnd as usize, Ordering::SeqCst);
     }
-    unsafe { ShowWindow(hwnd, SW_SHOWMINNOACTIVE) };
+    // Where the main window was, before the button shows: left where it was made, the button
+    // could land on another screen's taskbar, as if the app had gone to the tray.
+    let main_at = AWAY.lock().unwrap().as_ref().map(|a| a.placement);
+    unsafe {
+        if let Some(mut wp) = main_at {
+            wp.flags = 0;
+            wp.show_cmd = SW_HIDE as u32;
+            SetWindowPlacement(hwnd, &wp);
+        }
+        ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
+    }
 }
 
 fn create_stand_in(window: &Window) -> *mut c_void {

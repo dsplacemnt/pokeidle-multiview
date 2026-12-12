@@ -255,6 +255,9 @@ struct StateView {
     focus_panel: bool,
     /// Economy mode: the slots are hidden and the rest screen shows (see `set_economy`).
     economy: bool,
+    /// The automatic hunts, for the top bar's ⏸/▶: whether they're paused; None = no account
+    /// has one on.
+    auto_hunts_paused: Option<bool>,
     /// The team board fills the game area (see team.rs).
     team_view: bool,
     /// Settings fills the game area.
@@ -460,6 +463,7 @@ fn state_view(state: &AppState) -> StateView {
         vote: vote_view(state),
         focus_panel: state.config.focus_panel,
         economy: state.config.economy,
+        auto_hunts_paused: state.config.any_auto_hunt().then_some(state.config.auto_hunt_paused),
         team_view: state.team_view,
         settings_view: state.settings_view,
         logins: logins::view(state),
@@ -2425,12 +2429,13 @@ fn sync_auto_hunt(app: &AppHandle, id: u8, fresh: bool) {
     let cfg = {
         let state = app.state::<Mutex<AppState>>();
         let state = state.lock().unwrap();
-        state.config.slots.iter().find(|s| s.id == id && !s.streams_only).and_then(|s| s.auto_hunt)
+        state.config.auto_hunt_now(id).map(|rules| (rules, state.config.auto_hunt_held(id)))
     };
     // Never set up: the page does nothing by default.
-    let Some(cfg) = cfg else { return };
+    let Some((rules, held)) = cfg else { return };
     if let Some(game) = app.get_webview(&slot_label(id)) {
-        let json = serde_json::to_string(&cfg).unwrap_or_else(|_| "null".into());
+        let mut json = serde_json::to_value(rules).unwrap_or_default();
+        json["paused"] = held.into();
         if let Err(e) = game.eval(format!("window.__multiviewHunt?.({json}, {fresh})")) {
             eprintln!("[hunt] slot {id}: could not reach the game page: {e}");
         }
@@ -2459,16 +2464,48 @@ fn auto_hunt_reported(app: &AppHandle, id: u8, json: &str) {
 #[tauri::command]
 fn set_auto_hunt(app: AppHandle, id: u8, auto_hunt: config::AutoHunt) -> AutomationView {
     let view = automation_changed(&app, |state| {
-        if let Some(slot) = state.config.slots.iter_mut().find(|s| s.id == id && !s.streams_only) {
-            slot.auto_hunt = Some(match slot.auto_hunt {
-                Some(now) => now.changed(auto_hunt),
-                None => auto_hunt.clamped(),
-            });
-            state.auto_hunt.remove(&id);
-        }
+        state.config.set_auto_hunt(id, auto_hunt);
+        state.auto_hunt.remove(&id);
     });
     sync_auto_hunt(&app, id, true);
     view
+}
+
+/// Pauses or resumes the automatic hunt of every account at once (the top bar's ⏸/▶ and its
+/// shortcut). The accounts stay in the hunt they're in; each one's on/off and rules are kept, and
+/// so is a hunt picked by hand before the pause.
+fn pause_auto_hunts(app: &AppHandle, paused: bool) {
+    let ids: Vec<u8> = {
+        let state = app.state::<Mutex<AppState>>();
+        let mut state = state.lock().unwrap();
+        if !state.config.any_auto_hunt() || state.config.auto_hunt_paused == paused {
+            return;
+        }
+        state.config.auto_hunt_paused = paused;
+        let on = |s: &&SlotConfig| !s.streams_only && s.auto_hunt.is_some_and(|a| a.on);
+        let ids: Vec<u8> = state.config.slots.iter().filter(on).map(|s| s.id).collect();
+        for id in &ids {
+            state.auto_hunt.remove(id);
+            log_event(&mut state, *id, if paused { "Automatic hunt paused" } else { "Automatic hunt resumed" });
+        }
+        save_and_publish(app, &state);
+        ids
+    };
+    println!("[hunt] every automatic hunt {} (slots {ids:?})", if paused { "paused" } else { "resumed" });
+    for id in ids {
+        sync_auto_hunt(app, id, false);
+    }
+    let _ = app.emit_to(SETTINGS_PAGE, "automation", automation_view(app));
+}
+
+fn toggle_auto_hunts(app: &AppHandle) {
+    let paused = app.state::<Mutex<AppState>>().lock().unwrap().config.auto_hunt_paused;
+    pause_auto_hunts(app, !paused);
+}
+
+#[tauri::command]
+fn set_auto_hunts_paused(app: AppHandle, paused: bool) {
+    pause_auto_hunts(&app, paused);
 }
 
 fn toggle_economy(app: &AppHandle) {
@@ -4017,6 +4054,8 @@ struct AutomationView {
     /// The account reminded to vote on IdleHub, and its status.
     vote_slots: Vec<u8>,
     vote: HashMap<u8, VoteStatus>,
+    /// Every automatic hunt is paused from the top bar.
+    auto_hunts_paused: bool,
 }
 
 fn automation_view(app: &AppHandle) -> AutomationView {
@@ -4074,6 +4113,7 @@ fn automation_view(app: &AppHandle) -> AutomationView {
         problems,
         vote_slots: state.config.vote_slots.clone(),
         vote: vote_view(&state),
+        auto_hunts_paused: state.config.auto_hunt_paused,
         kick: PriorityView {
             priority: state.config.kick_priority.clone(),
             live: live(Platform::Kick),
@@ -4827,6 +4867,7 @@ fn main() {
             close_slot,
             set_slot_mode,
             set_auto_hunt,
+            set_auto_hunts_paused,
             reload_slot,
             toggle_panel,
             show_page,

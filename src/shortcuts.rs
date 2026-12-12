@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Every action, in the order the settings list shows them, with its default keys.
-pub const ACTIONS: [(&str, &str); 7] = [
+pub const ACTIONS: [(&str, &str); 8] = [
     ("focus1", "Ctrl+1"),
     ("focus2", "Ctrl+2"),
     ("focus3", "Ctrl+3"),
@@ -20,6 +20,7 @@ pub const ACTIONS: [(&str, &str); 7] = [
     ("reload_all", "Ctrl+Shift+R"),
     ("new_slot", "Ctrl+T"),
     ("economy", "Ctrl+E"),
+    ("auto_hunts", "Ctrl+P"),
 ];
 
 pub fn defaults() -> BTreeMap<String, String> {
@@ -27,13 +28,16 @@ pub fn defaults() -> BTreeMap<String, String> {
 }
 
 /// The saved shortcuts made whole: unknown actions dropped, missing ones back to their
-/// default, every combo written the canonical way (or "" when it isn't a valid one).
+/// default (or off, when the player already uses those keys for something else), every combo
+/// written the canonical way (or "" when it isn't a valid one).
 pub fn normalized(saved: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let taken = |keys: &str| ACTIONS.iter().any(|(a, _)| saved.get(*a).and_then(|k| canonical(k)).as_deref() == Some(keys));
     ACTIONS
         .iter()
         .map(|(action, default)| {
             let keys = match saved.get(*action) {
                 Some(keys) => canonical(keys).unwrap_or_default(),
+                None if taken(default) => String::new(),
                 None => default.to_string(),
             };
             (action.to_string(), keys)
@@ -120,6 +124,7 @@ pub fn run(app: &AppHandle, action: &str) {
             crate::show_slot(app, id);
         }
         "economy" => crate::toggle_economy(app),
+        "auto_hunts" => crate::toggle_auto_hunts(app),
         "reload_all" => crate::reload_all_games(app),
         "new_slot" => {
             let app = app.clone();
@@ -236,5 +241,14 @@ mod tests {
         assert!(!map.contains_key("gone"));
         assert_eq!(action_for(&map, "Ctrl+Shift+L").as_deref(), Some("reload_all"));
         assert_eq!(action_for(&map, ""), None);
+    }
+
+    #[test]
+    fn a_new_actions_default_never_takes_keys_already_in_use() {
+        assert_eq!(normalized(&BTreeMap::new())["auto_hunts"], "Ctrl+P");
+        let saved = BTreeMap::from([("reload_all".to_string(), "Ctrl+P".to_string())]);
+        let map = normalized(&saved);
+        assert_eq!(map["auto_hunts"], "");
+        assert_eq!(action_for(&map, "Ctrl+P").as_deref(), Some("reload_all"));
     }
 }

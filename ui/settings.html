@@ -803,7 +803,8 @@
       from.append(el('span', '', t('XP bonus')), pct, el('span', '', '%'),
         pickOne([['trainer', 'Trainer XP'], ['pokemon', 'Pokémon XP']], cfg.of, t('Which XP bonus counts'), (of) => save({ of })));
       rules.append(from);
-      const now = slot.auto_hunt_now || {};
+      const paused = cfg.on && !!auto?.auto_hunts_paused;
+      const now = (!paused && slot.auto_hunt_now) || {};
       for (const side of ['above', 'below']) {
         const rule = cfg[side];
         const box = el('div', 'rule' + (cfg.on && now.mode === side ? ' now' : ''));
@@ -826,7 +827,9 @@
       card.append(rules);
 
       const state = el('div', 'auto-now');
-      if (cfg.on) {
+      if (paused) {
+        state.append(el('span', 'hint', t('Paused: press ▶ on the top bar to resume every account')));
+      } else if (cfg.on) {
         const goal = (GOALS.find(([v]) => v === now.goal) || [])[1];
         const region = (REGIONS.find(([v]) => v === now.region) || [])[1];
         const where = now.hunt ? `${now.hunt} (${t(goal || 'Most XP')} · ${t(region || 'Anywhere')})` : '';
@@ -1123,6 +1126,7 @@
       ['reload_all', 'Reload every game page at once'],
       ['new_slot', 'Open a new slot'],
       ['economy', 'Economy mode on/off (hides the accounts to save CPU)'],
+      ['auto_hunts', 'Pause/resume the automatic hunt of every account'],
     ];
     let keyMap = {};
     function flashSaved() {
