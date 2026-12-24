@@ -444,9 +444,6 @@ pub struct Config {
     /// `balances`). Only read from the pages: the app never follows anyone.
     #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
     pub follows: std::collections::HashMap<String, bool>,
-    /// Claim Kick's Daily Reward once a day on every account (off by default).
-    #[serde(default)]
-    pub kick_daily: bool,
     /// Gentle start (see gentle.rs): accounts open one at a time and the saved streams little by
     /// little, for slower PCs. Off by default; turns itself on after a start that didn't finish,
     /// a start that kept the CPU full, or the loading screen's "Open more slowly".
@@ -460,10 +457,6 @@ pub struct Config {
     /// for players without it in a browser. Off by default.
     #[serde(default)]
     pub hunt_store: bool,
-    /// The last day (days since 1970, UTC: Kick's daily rewards reset at 00:00 UTC) each slot's
-    /// Kick Daily Reward was claimed or found already claimed.
-    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
-    pub kick_daily_done: std::collections::HashMap<u8, i64>,
     /// The accounts reminded to vote on IdleHub (their header shows when the vote is ready).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vote_slots: Vec<u8>,
@@ -574,11 +567,9 @@ impl Default for Config {
             known_partners: starting_partners(),
             balances: std::collections::HashMap::new(),
             follows: std::collections::HashMap::new(),
-            kick_daily: false,
             gentle_start: false,
             auto_hunt_paused: false,
             hunt_store: false,
-            kick_daily_done: std::collections::HashMap::new(),
             vote_slots: Vec::new(),
             vote_slot: None,
             focus_panel: true,

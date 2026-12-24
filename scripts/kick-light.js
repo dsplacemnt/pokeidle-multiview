@@ -102,12 +102,22 @@
 
   // --- player quality -------------------------------------------------------------------
   // Kick's player only draws its controls while the mouse is over it, so the script "hovers"
-  // the video, presses its Quality button (aria-label "Quality"/"Qualidade"/"Calidad") and
-  // picks an option. The options are radio buttons whose value is the quality ("Auto",
-  // "1080p60", …, "160p"), shown in a menu or, on a small page, in a sheet from the bottom.
+  // the video, opens the player's menu and picks an option. Two versions of that menu are known:
+  //
+  // - since December 2026: a "Settings" button opens a menu whose "Quality" item leads to the
+  //   options ("Auto", "1080p60", …, "160p"), menu items with the role menuitemradio. On a small
+  //   page (the size of a background one) it is a sheet from the bottom instead, where
+  //   "Quality" is a plain button and the options are radio buttons;
+  // - before: a "Quality" button opened the options at once, radio buttons whose value is the
+  //   quality, in a menu or, on a small page, in a sheet from the bottom.
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const height = (value) => Number((String(value).match(/(\d{3,4})p/) || [])[1] || NaN);
   const shown = (el) => el.getClientRects().length > 0;
+  const QUALITY = /quality|qualidade|calidad/i;
+  const SETTINGS = /settings|configura|ajustes/i;
+  const nameOf = (option) => (option.getAttribute('value') || option.textContent || '').trim();
+  const height = (option) => Number((nameOf(option).match(/(\d{3,4})p/) || [])[1] || NaN);
+  const isAuto = (option) => /^auto/i.test(nameOf(option));
+  const checked = (option) => option.getAttribute('aria-checked') === 'true';
 
   function hover(video) {
     const r = video.getBoundingClientRect();
@@ -117,22 +127,65 @@
     }
   }
 
-  function qualityButton(video) {
+  // A whole mouse click: the Settings menu opens on pointerdown and ignores a bare click().
+  function press(el) {
+    const at = { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', view: window };
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      el.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, at));
+    }
+  }
+
+  // The player's button that leads to the qualities.
+  function menuButton(video) {
     // Climb from the video to the box that holds the player's controls.
     let box = video.parentElement;
     for (let i = 0; box && i < 8; i++, box = box.parentElement) {
-      const button = [...box.querySelectorAll('button')].find((b) =>
-        /quality|qualidade|calidad/i.test(b.getAttribute('aria-label') || ''),
-      );
+      const buttons = [...box.querySelectorAll('button')];
+      const named = (words) => buttons.find((b) => words.test(b.getAttribute('aria-label') || ''));
+      const button = named(QUALITY) || named(SETTINGS);
       if (button) return button;
     }
     return null;
   }
 
-  const qualityRadios = () =>
-    [...document.querySelectorAll('[role="radio"][value]')].filter(
-      (r) => shown(r) && (Number.isFinite(height(r.getAttribute('value'))) || /^auto/i.test(r.getAttribute('value'))),
+  const qualityOptions = () =>
+    [...document.querySelectorAll('[role="radio"][value], [role="menuitemradio"]')].filter(
+      (o) => shown(o) && (Number.isFinite(height(o)) || isAuto(o)),
     );
+
+  // The "Quality" line of the Settings menu or sheet (not the "Back" one above the options).
+  const qualityItem = () =>
+    [...document.querySelectorAll('[role="menuitem"], [role="dialog"] button')].find(
+      (el) => shown(el) && /^\s*(quality|qualidade|calidad)/i.test(el.textContent),
+    );
+
+  // Opens the player's menu down to the qualities. Returns them, or [] if they didn't show up.
+  async function openQualities(button) {
+    if (QUALITY.test(button.getAttribute('aria-label') || '')) {
+      button.click();
+      await sleep(700);
+      return qualityOptions();
+    }
+    press(button);
+    await sleep(700);
+    const item = qualityItem();
+    if (!item) return [];
+    press(item);
+    await sleep(700);
+    return qualityOptions();
+  }
+
+  // Closes the menu like a person would, if it is still open.
+  async function closeMenu() {
+    for (let i = 0; i < 3; i++) {
+      const inside = qualityOptions()[0] || qualityItem();
+      if (!inside) return;
+      const open = inside.closest('[role="menu"], [role="dialog"]') || inside;
+      const target = open.contains(document.activeElement) ? document.activeElement : open;
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      await sleep(300);
+    }
+  }
 
   let qualityRun = 0;
   // Whether this script lowered the quality, so showing the page only touches the menu then.
@@ -140,6 +193,7 @@
   async function setQuality(lowest) {
     const run = ++qualityRun;
     if (!lowest && !lowered) return null;
+    let missing = 'the player';
     for (let attempt = 0; attempt < 15 && run === qualityRun; attempt++) {
       const video = streamVideo();
       if (!video) {
@@ -148,35 +202,40 @@
       }
       hover(video);
       await sleep(400);
-      const button = qualityButton(video);
+      const button = menuButton(video);
       if (!button) {
+        missing = 'the quality menu';
         await sleep(2000);
         continue;
       }
-      button.click();
-      await sleep(700);
-      const radios = qualityRadios();
-      if (!radios.length) {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-        await sleep(2000);
-        continue;
-      }
+      const options = await openQualities(button);
       const pick = lowest
-        ? radios
-            .filter((r) => Number.isFinite(height(r.getAttribute('value'))))
-            .sort((a, b) => height(a.getAttribute('value')) - height(b.getAttribute('value')))[0]
-        : radios.find((r) => /^auto/i.test(r.getAttribute('value')));
-      if (pick && pick.getAttribute('aria-checked') !== 'true') pick.click();
-      if (pick) lowered = lowest;
-      await sleep(500);
-      // Picking usually closes it; if not, close it like a person would.
-      if (qualityRadios().length) {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        ? options.filter((o) => Number.isFinite(height(o))).sort((a, b) => height(a) - height(b))[0]
+        : options.find(isAuto);
+      if (!pick) {
+        missing = 'the quality options';
+        await closeMenu();
+        await sleep(2000);
+        continue;
       }
-      return pick ? pick.getAttribute('value') : null;
+      const name = nameOf(pick);
+      if (!checked(pick)) press(pick);
+      lowered = lowest;
+      await sleep(500);
+      await closeMenu();
+      if (lowest) report(`background quality set to ${name}`);
+      return name;
+    }
+    // Said in the app's log: a change in Kick's player once left every stream at 720p unnoticed.
+    // Only on a page with a player: an offline channel has none.
+    if (lowest && run === qualityRun && streamVideo()) {
+      report(`background quality not lowered, could not find ${missing}`);
     }
     return null;
   }
+
+  // Goes to app.log (scripts/report.js, loaded by the app before this file).
+  const report = (message) => window.__multiviewReport?.(`[multiview] Kick ${message}`);
 
   window.__multiviewLight = (on) => {
     const root = document.documentElement;

@@ -46,6 +46,12 @@ impl Channel {
         }
     }
 
+    /// The full Twitch page of a chest visit, marked so its player starts at the lowest quality
+    /// (scripts/visit-quality.js).
+    pub fn visit_url(&self) -> String {
+        format!("{}?multiview=visit", self.page_url())
+    }
+
     /// A lighter page for a stream running hidden: just the video, without chat, sidebars or
     /// the site around it. None = keep the full page in the background too.
     ///
@@ -209,6 +215,9 @@ mod tests {
         assert!(!on("https://player.twitch.tv/?channel=abcd", true));
         assert!(on("https://www.twitch.tv/abcd", true));
         assert!(!on("https://www.twitch.tv/other", true));
+        // A visit's page is still the channel's.
+        assert_eq!(twitch.visit_url(), "https://www.twitch.tv/abcd?multiview=visit");
+        assert_eq!(ch(&twitch.visit_url()), Some((Platform::Twitch, "abcd".into())));
 
         // Kick keeps its full page in the background.
         let kick = Channel { platform: Platform::Kick, login: "foo".into() };

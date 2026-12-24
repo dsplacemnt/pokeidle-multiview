@@ -479,22 +479,7 @@
         vTag.addEventListener('click', () => invoke('open_vote', { id: v.slot }).catch(() => {}));
       }
       vote.append(vName, vTag);
-      // Kick Daily Reward.
-      const daily = el('div', 'chore');
-      const dName = el('span', 'name', t('Kick Daily Reward'));
-      let dTag;
-      if (!v.daily_enabled) {
-        dName.append(el('small', '', t('Auto-claim off (⚙)')));
-        dTag = el('span', 'tag', t('off'));
-      } else if (v.daily_done_today) {
-        dName.append(el('small', '', t('Claimed today (UTC)')));
-        dTag = el('span', 'tag ok', t('done'));
-      } else {
-        dName.append(el('small', '', t('Claimed on the next manager pass')));
-        dTag = el('span', 'tag', t('pending'));
-      }
-      daily.append(dName, dTag);
-      c.append(vote, daily);
+      c.append(vote);
       // Daily Prey (only once the game page reported it).
       if (v.prey) {
         const prey = el('div', 'chore');

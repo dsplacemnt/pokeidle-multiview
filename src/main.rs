@@ -89,6 +89,8 @@ const WEBAUTHN_BLOCK: &str = include_str!("../scripts/webauthn-block.js");
 const DESKTOP_LAYOUT: &str = include_str!("../scripts/desktop-layout.js");
 const LOWEST_QUALITY: &str = include_str!("../scripts/lowest-quality.js");
 const ALWAYS_VISIBLE: &str = include_str!("../scripts/always-visible.js");
+/// Twitch chest visits play at the lowest quality.
+const VISIT_QUALITY: &str = include_str!("../scripts/visit-quality.js");
 const KICK_LIGHT: &str = include_str!("../scripts/kick-light.js");
 /// Twitch's light player only ever runs in the background, so its video is transparent: it plays
 /// and counts the same, but none of its frames are drawn (drawing them off-screen is most of what
@@ -134,8 +136,6 @@ struct AppState {
     /// Channels a page found offline while the platform still said live, per account: kept
     /// out of that account's picks for a while (see `OFFLINE_REPORTS_TO_SWAP`).
     page_offline: HashMap<(u8, Platform, String), std::time::Instant>,
-    /// Kick Daily Reward tries per slot today: (UTC day, tries).
-    daily_tries: HashMap<u8, (i64, u8)>,
     /// The last IdleHub vote status of each reminded account: (status, when it was asked).
     vote: HashMap<u8, (VoteStatus, std::time::Instant)>,
     /// Recent automation events per account (newest last), for the single-focus panel.
@@ -587,8 +587,6 @@ struct FocusView {
     twitch_login: Option<bool>,
     vote_reminded: bool,
     vote: Option<VoteStatus>,
-    daily_enabled: bool,
-    daily_done_today: bool,
     /// Newest first: [time (ms), text].
     log: Vec<(i64, String)>,
     /// The game's session numbers, as its own state reports them (see game-watch.js).
@@ -641,8 +639,6 @@ fn focus_view(state: &AppState) -> Option<FocusView> {
         twitch_login: state.logins.get(&(id, Platform::Twitch)).copied(),
         vote_reminded: state.config.vote_slots.contains(&id),
         vote: state.vote.get(&id).map(|(s, _)| s.clone()),
-        daily_enabled: state.config.kick_daily,
-        daily_done_today: state.config.kick_daily_done.get(&id) == Some(&utc_day()),
         log: state.log.get(&id).map(|l| l.iter().rev().cloned().collect()).unwrap_or_default(),
         game: state.game_stats.get(&id).cloned(),
         game_issue: state.game_conn.get(&id).and_then(|c| game::issue(c, now_ms())).map(str::to_string),
@@ -1358,7 +1354,8 @@ fn set_front(app: &AppHandle, id: u8, label: Option<String>) -> tauri::Result<()
         }
         if let Some(page) = label.as_deref().and_then(|l| app.get_webview(l)) {
             set_muted(&page, false);
-            switch_page(&page, true);
+            let visiting = state.lock().unwrap().visiting.contains(page.label());
+            show_full_page(&page, visiting);
             set_kick_light(&page, false);
         }
     }
@@ -1431,6 +1428,22 @@ fn switch_page(panel: &tauri::Webview, shown: bool) {
     let target = channel.url_for(shown);
     if let Err(e) = panel.navigate(target.parse().unwrap()) {
         eprintln!("[panel] could not switch to {target}: {e}");
+    }
+}
+
+/// The full page of a stream being shown. In the middle of a chest visit it is already there, but
+/// at the lowest quality: it is loaded again without the visit's mark (the visit then runs again
+/// on it, see `twitch_visit_loaded`).
+fn show_full_page(panel: &tauri::Webview, visiting: bool) {
+    let channel = panel.url().ok().and_then(|u| channels::channel_from_url(&u));
+    match channel {
+        Some(channel) if visiting => {
+            let target = channel.page_url();
+            if let Err(e) = panel.navigate(target.parse().unwrap()) {
+                eprintln!("[panel] could not switch to {target}: {e}");
+            }
+        }
+        _ => switch_page(panel, true),
     }
 }
 
@@ -1574,7 +1587,7 @@ fn set_kick_light(webview: &tauri::Webview, on: bool) {
     }
     // Turning it off only matters where it was turned on (the script is then loaded).
     let script = if on {
-        format!("{KICK_LIGHT}\nwindow.__multiviewLight(true);")
+        format!("{}\n{KICK_LIGHT}\nwindow.__multiviewLight(true);", kick::REPORT)
     } else {
         "window.__multiviewLight && window.__multiviewLight(false);".to_string()
     };
@@ -1598,6 +1611,7 @@ fn create_page(
     let builder = slot_session_builder(app, id, label.clone(), WebviewUrl::External(url.parse().unwrap()))
         // Keeps playing when the app is minimized or in the tray (scripts/always-visible.js).
         .initialization_script_for_all_frames(ALWAYS_VISIBLE)
+        .initialization_script(VISIT_QUALITY)
         .on_page_load(move |webview, payload| {
             lower_player_quality(&webview, &payload);
             if payload.event() == PageLoadEvent::Finished {
@@ -1642,8 +1656,6 @@ fn create_page(
                 follow_reported(&title_app, id, webview.label(), json);
             } else if let Some(json) = title.strip_prefix("[multiview-health] ") {
                 health_reported(&title_app, webview.label(), json);
-            } else if let Some(json) = title.strip_prefix("[multiview-daily] ") {
-                daily_reported(&title_app, id, json);
             }
         });
     let mut r = match tile_of(app, id)? {
@@ -2189,7 +2201,6 @@ fn forget_slot(state: &mut AppState, id: u8) {
     forget_game(state, id);
     state.logins.retain(|(slot, _), _| *slot != id);
     state.page_offline.retain(|(slot, _, _), _| *slot != id);
-    state.daily_tries.remove(&id);
     state.log.remove(&id);
     state.config.vote_slots.retain(|s| *s != id);
     state.config.prey_dismissed.remove(&id);
@@ -2572,7 +2583,6 @@ struct Settings {
     keep_awake: bool,
     auto_reload_minutes: u32,
     light_kick_background: bool,
-    kick_daily: bool,
     #[serde(default)]
     gentle_start: bool,
 }
@@ -2586,7 +2596,6 @@ fn get_settings(state: tauri::State<'_, Mutex<AppState>>) -> Settings {
         keep_awake: config.keep_awake,
         auto_reload_minutes: config.auto_reload_minutes,
         light_kick_background: config.light_kick_background,
-        kick_daily: config.kick_daily,
         gentle_start: config.gentle_start,
     }
 }
@@ -2602,7 +2611,6 @@ fn set_settings(app: AppHandle, settings: Settings) {
         state.config.keep_awake = settings.keep_awake;
         state.config.auto_reload_minutes = settings.auto_reload_minutes;
         state.config.light_kick_background = settings.light_kick_background;
-        state.config.kick_daily = settings.kick_daily;
         state.config.gentle_start = settings.gentle_start;
         state.config = state.config.clone().normalized();
         save_and_publish(&app, &state);
@@ -2756,7 +2764,6 @@ fn start_stream_manager(app: AppHandle) {
             check_lost_redeems(&app);
             redeem_kick_bonuses(&app);
             request_kick_points(&app);
-            claim_kick_daily(&app);
             check_vote(&app);
             start_twitch_visits(&app);
             let started = std::time::Instant::now();
@@ -3269,80 +3276,6 @@ async fn open_vote(app: AppHandle, id: u8) -> Result<(), String> {
         _ => {}
     });
     Ok(())
-}
-
-const KICK_DAILY: &str = include_str!("../scripts/kick-daily.js");
-/// Tries per account per day to claim Kick's Daily Reward before giving up until tomorrow.
-const DAILY_TRIES: u8 = 3;
-
-/// Days since 1970 in UTC: Kick's daily rewards reset at 00:00 UTC.
-fn utc_day() -> i64 {
-    now_ms().div_euclid(86_400_000)
-}
-
-/// With "Claim Kick's Daily Reward" on: every account that hasn't claimed it today gets one try
-/// per check, in one of its live background Kick pages (scripts/kick-daily.js), up to
-/// DAILY_TRIES a day. The answer comes to `daily_reported`.
-fn claim_kick_daily(app: &AppHandle) {
-    let today = utc_day();
-    let due: Vec<u8> = {
-        let state = app.state::<Mutex<AppState>>();
-        let mut state = state.lock().unwrap();
-        if !state.config.kick_daily {
-            return;
-        }
-        state.daily_tries.retain(|_, (day, _)| *day == today);
-        let ids: Vec<u8> = state.config.slots.iter().map(|s| s.id).collect();
-        ids.into_iter()
-            .filter(|id| state.config.kick_daily_done.get(id) != Some(&today))
-            .filter(|id| state.daily_tries.get(id).is_none_or(|(_, n)| *n < DAILY_TRIES))
-            .collect()
-    };
-    if due.is_empty() {
-        return;
-    }
-    let pages = background_channel_pages(app, Platform::Kick, true);
-    let script = format!("{}\n{KICK_DAILY}\nwindow.__multiviewDaily();", kick::REPORT);
-    for id in due {
-        let Some((_, label, _, _)) = pages.iter().find(|p| p.0 == id) else { continue };
-        let Some(page) = app.get_webview(label) else { continue };
-        {
-            let state = app.state::<Mutex<AppState>>();
-            let mut state = state.lock().unwrap();
-            let tries = state.daily_tries.entry(id).or_insert((today, 0));
-            tries.1 += 1;
-        }
-        println!("[daily] slot {id}: claiming Kick's Daily Reward in {label}");
-        let _ = page.eval(&script);
-    }
-}
-
-#[derive(serde::Deserialize)]
-struct DailyReport {
-    result: String,
-    #[serde(default)]
-    detail: String,
-}
-
-/// A Kick page answered the Daily Reward try: claimed (or already claimed today) marks the
-/// account done until tomorrow; anything else is retried on a later check.
-fn daily_reported(app: &AppHandle, id: u8, json: &str) {
-    let Ok(report) = serde_json::from_str::<DailyReport>(json) else { return };
-    println!("[daily] slot {id}: {} {}", report.result, report.detail);
-    let state = app.state::<Mutex<AppState>>();
-    let mut state = state.lock().unwrap();
-    let text = match report.result.as_str() {
-        "claimed" => "Kick Daily Reward claimed".to_string(),
-        "not available" => "Kick Daily Reward already claimed today".to_string(),
-        other => format!("Kick Daily Reward: {other}"),
-    };
-    log_event(&mut state, id, text);
-    if report.result == "claimed" || report.result == "not available" {
-        state.config.kick_daily_done.insert(id, utc_day());
-        if let Err(e) = state.config.save(&state.config_path) {
-            eprintln!("[config] could not save: {e}");
-        }
-    }
 }
 
 const STREAM_HEALTH: &str = include_str!("../scripts/stream-health.js");
@@ -3886,7 +3819,7 @@ fn start_twitch_visits(app: &AppHandle) {
         let channel = channels::Channel { platform: Platform::Twitch, login: login.clone() };
         println!("[auto] visiting Twitch {login} ({label})");
         resize_parked(app, &label);
-        if let Err(e) = page.navigate(channel.page_url().parse().unwrap()) {
+        if let Err(e) = page.navigate(channel.visit_url().parse().unwrap()) {
             eprintln!("[auto] {label}: could not open the full page: {e}");
             app.state::<Mutex<AppState>>().lock().unwrap().visiting.remove(&label);
             resize_parked(app, &label);
@@ -4707,7 +4640,6 @@ fn main() {
                 bonus_ends: HashMap::new(),
                 health: HashMap::new(),
                 page_offline: HashMap::new(),
-                daily_tries: HashMap::new(),
                 vote: HashMap::new(),
                 log: HashMap::new(),
                 game_stats: HashMap::new(),

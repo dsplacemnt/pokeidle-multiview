@@ -3,6 +3,27 @@
 // English).
 window.CHANGELOG = [
   {
+    version: '0.37.1',
+    date: '2026-12-24',
+    notes: {
+      pt: [
+        'Correção: as lives da Kick em segundo plano voltaram a gastar pouca internet. A Kick mudou o player, e elas estavam rodando em 720p em vez da qualidade mais baixa. Num PC com 8 lives da Kick, o consumo total caiu de uns 35 para uns 7 Mbps.',
+        'As visitas aos canais da Twitch, para pegar baús e resgatar bônus, agora abrem o vídeo na qualidade mais baixa e gastam menos internet.',
+        'A opção de resgatar o Daily Reward da Kick foi retirada: ela não estava mais funcionando. Os resgates com pontos do canal continuam iguais.',
+      ],
+      en: [
+        'Fix: Kick streams in the background use little internet again. Kick changed its player, and they were running at 720p instead of the lowest quality. On a PC with 8 Kick streams, total usage dropped from about 35 to about 7 Mbps.',
+        'Visits to Twitch channels, to claim chests and redeem bonuses, now open the video at the lowest quality and use less internet.',
+        'The option to claim Kick\'s Daily Reward was removed: it no longer worked. Channel point redeems stay the same.',
+      ],
+      es: [
+        'Corrección: los streams de Kick en segundo plano vuelven a gastar poco internet. Kick cambió su reproductor, y se estaban reproduciendo a 720p en lugar de la calidad más baja. En un PC con 8 streams de Kick, el consumo total bajó de unos 35 a unos 7 Mbps.',
+        'Las visitas a los canales de Twitch, para reclamar cofres y canjear bonos, ahora abren el video en la calidad más baja y gastan menos internet.',
+        'Se quitó la opción de reclamar el Daily Reward de Kick: ya no funcionaba. Los canjes con puntos del canal siguen igual.',
+      ],
+    },
+  },
+  {
     version: '0.37.0',
     date: '2026-12-12',
     notes: {

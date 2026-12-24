@@ -77,9 +77,9 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   caught or fled (kept across hunts until the game reloads). The rest counts since the game loaded
   and starts over when the hunt changes. Then its
   Twitch and Kick bonuses (time left, linked in game or not, the Kick redeem target), daily
-  chores (IdleHub vote countdown with a vote button, Kick Daily Reward), its open streams and
+  chores (IdleHub vote countdown with a vote button, Daily Prey), its open streams and
   their warnings, last seen channel points, and an activity log of what the app did for it
-  (swaps, redeems, chests, reloads, claims). **▤** in the slot's header hides or shows it; the
+  (swaps, redeems, chests, reloads). **▤** in the slot's header hides or shows it; the
   choice is remembered.
 - **Daily Prey.** When an account's free Prey roll is ready (it renews at 18:00 Brasília) or
   it rolled without picking the Pokémon, its header shows **🎯 Prey** (also in economy mode and
@@ -155,7 +155,7 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   account, and whenever its channel points cover the cheapest reward of that kind the app
   redeems it (the game adds the hours up, and every size costs the same per hour). On Kick this
   happens in the background page; on Twitch, whose light player has no points, each background
-  stream is **visited** every ~15 minutes: its full page loads for ~30 s, the **bonus chest**
+  stream is **visited** every ~15 minutes: its full page loads for ~30 s (video at the lowest quality), the **bonus chest**
   (+50) is claimed and the bonus redeemed, then it goes back to the light player. If Twitch
   refuses the chests a few times in a row, only one is tried every 30 minutes (and a warning
   shows) until one works. Each account
@@ -200,9 +200,6 @@ under 10 MB. An **experimental Linux** build (WebKitGTK) comes with every releas
   window does) and its votes/diamonds; clicking opens the vote page in a window with that slot's
   session, so each account keeps its own IdleHub sign-in and votes with its own nick. You sign in
   and confirm there; the app never votes by itself.
-- **Kick Daily Reward (⚙ → Kick, off by default).** Once a day per account, the app opens Kick's
-  gift dialog in one of the account's background Kick pages, moves its carousel to the Daily
-  Reward card and claims it (up to 3 tries a day; Kick's day resets at 00:00 UTC).
 - **"/hunt for PokeIdle" extension.** If
   [the extension](https://chromewebstore.google.com/detail/hunt-for-pokeidle/mhnplloljgchpfpcpbhmcokmnefodjnh)
   is installed in a Chromium browser on the PC (Chrome, Edge, Brave, Vivaldi, Opera, Comet,

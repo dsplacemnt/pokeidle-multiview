@@ -353,8 +353,6 @@
           <span><span data-i18n>Kick lives per account</span><span class="hint" data-i18n>Kick pays points for 2 at a time per account: 1 or 2.</span></span>
           <select id="kick-count"></select>
         </label>
-        <label class="row"><input type="checkbox" id="kick_daily">
-          <span><span data-i18n>Claim Kick's Daily Reward</span><span class="hint" data-i18n>Once a day per account, from Kick's gift button (not channel points). Off by default.</span></span></label>
         <label class="row"><input type="checkbox" id="sync-kick">
           <span><span data-i18n>Keep updated from the game</span><span class="hint" id="sync-kick-hint"></span></span></label>
       </div>
@@ -467,7 +465,7 @@
     let savedTab = 'general';
     try { savedTab = localStorage.getItem('settings-tab') || 'general'; } catch {}
     showTab(savedTab);
-    const boxes = ['close_to_tray', 'minimize_to_tray', 'keep_awake', 'light_kick_background', 'kick_daily', 'gentle_start'];
+    const boxes = ['close_to_tray', 'minimize_to_tray', 'keep_awake', 'light_kick_background', 'gentle_start'];
     const reload = document.getElementById('auto_reload_minutes');
     const saved = document.getElementById('saved');
 

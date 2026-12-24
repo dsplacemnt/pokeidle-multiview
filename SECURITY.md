@@ -23,7 +23,7 @@ look.
 - **Links stay contained.** Slot pages may only go to pokeidle.io, Twitch, Kick and the Google
   and Discord sign-in pages; any other link opens in your normal browser.
 - **The app plays like you do.** It watches streams, redeems channel-point rewards you chose,
-  claims the Kick daily reward if you turned it on, and reminds you of votes and the daily
+  and reminds you of votes and the daily
   Prey. It never follows channels, never votes for you, and never spends Coins or items on its
   own. The only thing it does in the game is press the game's own Battery Saver button while
   the app's economy mode hides the accounts (and press it back afterwards).
